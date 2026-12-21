@@ -224,7 +224,7 @@
     App.router.setKeyHandler(function (e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       var k = e.key;
-      if (/^[1-5]$/.test(k) && +k <= q.choices.length && !revealed) { e.preventDefault(); pick(+k); }
+      if (/^[1-6]$/.test(k) && +k <= q.choices.length && !revealed) { e.preventDefault(); pick(+k); }
       else if (k === "ArrowRight") { e.preventDefault(); if (!isLast) go(s.current + 1); }
       else if (k === "ArrowLeft") { e.preventDefault(); go(s.current - 1); }
       else if (k === "Enter" && instant && revealed) { e.preventDefault(); if (isLast) finishAsk(); else go(s.current + 1); }

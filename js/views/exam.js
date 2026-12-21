@@ -198,7 +198,7 @@
     App.router.setKeyHandler(function (e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       var k = e.key;
-      if (/^[1-5]$/.test(k) && +k <= q.choices.length) { e.preventDefault(); pick(+k); }
+      if (/^[1-6]$/.test(k) && +k <= q.choices.length) { e.preventDefault(); pick(+k); }
       else if (k === "ArrowRight") { e.preventDefault(); if (s.current < qs.length - 1) go(s.current + 1); }
       else if (k === "ArrowLeft") { e.preventDefault(); if (s.current > 0) go(s.current - 1); }
       else if (k === "f" || k === "F") { e.preventDefault(); App.Exam.toggleFlag(s, q.id); rerender(); }
