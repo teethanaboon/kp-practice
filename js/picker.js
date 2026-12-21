@@ -50,12 +50,43 @@ App.Picker = (function () {
     return got;
   }
 
-  /* จัดลำดับ: ตามวิชาใน config แล้วให้ข้อที่ใช้บทความเดียวกันอยู่ติดกัน */
+  /* ---------- ผังข้อสอบ (config.blueprint) ---------- */
+  var reCache = {};
+  function bucketMatches(b, q, config) {
+    if (b.subject !== q.subject) return false;
+    if (b.re) {
+      var re = reCache[b.re] || (reCache[b.re] = new RegExp(b.re));
+      return re.test(q.stem || "");
+    }
+    if (b.topics && b.topics.indexOf(q.topic) < 0) return false;
+    if (b.passage) {
+      var long = (q.passage_len || 0) >= ((config && config.longPassageChars) || 600);
+      if (b.passage === "long" ? !long : long) return false;
+    }
+    return true;
+  }
+  // หมวดของข้อตามผัง (หมวดที่จับจากคำในโจทย์ตรวจก่อน) คืน id หรือ null
+  function bucketOf(q, config) {
+    var bp = (config && config.blueprint) || [];
+    var i;
+    for (i = 0; i < bp.length; i++) if (bp[i].re && bucketMatches(bp[i], q, config)) return bp[i].id;
+    for (i = 0; i < bp.length; i++) if (!bp[i].re && bucketMatches(bp[i], q, config)) return bp[i].id;
+    return null;
+  }
+
+  /* จัดลำดับ: ตามวิชาใน config → ตามหมวดในผัง → ข้อที่ใช้บทความเดียวกันอยู่ติดกัน */
   function orderForExam(qs, config) {
     var subjOrder = config.subjects.map(function (s) { return s.id; });
+    var bIndex = {};
+    (config.blueprint || []).forEach(function (b, i) { bIndex[b.id] = i; });
+    var rank = function (q) { var b = bucketOf(q, config); return b === null ? 999 : bIndex[b]; };
     var out = [];
     subjOrder.forEach(function (sid) {
       var list = qs.filter(function (q) { return q.subject === sid; });
+      if (config.blueprint) {
+        list = list.map(function (q, i) { return { q: q, r: rank(q), i: i }; })
+          .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.q; });
+      }
       var groups = [], idx = {};
       list.forEach(function (q) {
         var key = q.passage_id ? q.set_id + "::" + q.passage_id : q.id;
@@ -72,18 +103,40 @@ App.Picker = (function () {
 
   /* สุ่มชุดสอบเสมือนจริง
      opts: {origins, recentIds:{qid:true}, seed}
-     คืน {questions, shortfalls:[{subject, have, need}]} */
+     คืน {questions, shortfalls:[{subject, have, need}], bucketShortfalls:[{bucket, have, need}]} */
   function pickMock(allQuestions, config, opts) {
     opts = opts || {};
     var rand = App.util.rng(opts.seed);
-    var picked = [], shortfalls = [];
+    var picked = [], shortfalls = [], bucketShortfalls = [];
     config.subjects.forEach(function (s) {
       var pool = allQuestions.filter(function (q) { return q.subject === s.id && isMockEligible(q, opts.origins, config); });
       var need = s.questions;
       if (pool.length < need) shortfalls.push({ subject: s.id, have: pool.length, need: need });
       var n = Math.min(need, pool.length);
       var chosen;
-      if (s.id === "analytical" && config.analyticalGroups) {
+      var buckets = (config.blueprint || []).filter(function (b) { return b.subject === s.id; });
+      if (buckets.length) {
+        // จัดตามผัง: แต่ละหมวดสุ่มตามจำนวนที่กำหนด หมวดไหนไม่พอเติมจากข้ออื่นในวิชาเดียวกัน
+        var byB = {};
+        pool.forEach(function (q) { var b = bucketOf(q, config); (byB[b] = byB[b] || []).push(q); });
+        chosen = [];
+        buckets.forEach(function (b) {
+          var cand = byB[b.id] || [];
+          if (cand.length < b.n) bucketShortfalls.push({ bucket: b.id, have: cand.length, need: b.n });
+          chosen = chosen.concat(pickWeighted(cand, Math.min(b.n, cand.length, n - chosen.length), rand, config, opts.recentIds));
+        });
+        if (chosen.length < n) {
+          var got = {};
+          chosen.forEach(function (q) { got[q.id] = true; });
+          // เติม: ข้อที่อยู่ในหมวดของผังก่อน แล้วค่อยหัวข้อนอกผัง
+          var left = pool.filter(function (q) { return !got[q.id]; });
+          var inBp = left.filter(function (q) { return bucketOf(q, config) !== null; });
+          var outBp = left.filter(function (q) { return bucketOf(q, config) === null; });
+          var add = pickWeighted(inBp, Math.min(n - chosen.length, inBp.length), rand, config, opts.recentIds);
+          chosen = chosen.concat(add);
+          if (chosen.length < n) chosen = chosen.concat(pickWeighted(outBp, n - chosen.length, rand, config, opts.recentIds));
+        }
+      } else if (s.id === "analytical" && config.analyticalGroups) {
         var target = apportion(n, config.analyticalGroups);
         chosen = [];
         Object.keys(target).forEach(function (g) {
@@ -102,7 +155,7 @@ App.Picker = (function () {
       }
       picked = picked.concat(chosen);
     });
-    return { questions: orderForExam(picked, config), shortfalls: shortfalls };
+    return { questions: orderForExam(picked, config), shortfalls: shortfalls, bucketShortfalls: bucketShortfalls };
   }
 
   /* กรองข้อสำหรับโหมดฝึก
@@ -132,7 +185,7 @@ App.Picker = (function () {
 
   return {
     DEFAULT_ORIGINS: DEFAULT_ORIGINS, originAllowed: originAllowed, isMockEligible: isMockEligible,
-    groupOf: groupOf, apportion: apportion, orderForExam: orderForExam, pickMock: pickMock,
+    groupOf: groupOf, bucketOf: bucketOf, apportion: apportion, orderForExam: orderForExam, pickMock: pickMock,
     filterPractice: filterPractice, pickPractice: pickPractice
   };
 })();

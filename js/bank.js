@@ -12,6 +12,9 @@ App.Bank = (function () {
       (s.questions || []).forEach(function (q) {
         // แนบข้อมูลชุดไว้กับข้อ (ไม่แก้ข้อมูลต้นฉบับ)
         var item = Object.assign({}, q, { set_id: s.set_id, set_kind: s.kind, set_title: s.title });
+        // ความยาวบทความ (ใช้แยกบทความสั้น/ยาวตอนจัดชุดสอบ) — บทความที่เป็นรูปนับเป็นยาว
+        var p = q.passage_id ? passages[s.set_id + "::" + q.passage_id] : null;
+        item.passage_len = p ? ((p.text || "").length + (p.image ? 10000 : 0)) : 0;
         byId[q.id] = item;
         questions.push(item);
       });

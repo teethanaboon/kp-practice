@@ -30,7 +30,7 @@
 
     var level = App.CONFIG.levels.filter(function (l) { return l.id === settings.level; })[0];
     root.appendChild(el("div", { class: "card" },
-      el("p", null, "100 ข้อ (คิดวิเคราะห์ 50 · อังกฤษ 25 · ข้าราชการที่ดี 25) เวลา 3 ชั่วโมง คะแนนเต็ม 200 ไม่หักคะแนนข้อผิด"),
+      el("p", null, "100 ข้อ (คิดวิเคราะห์ 50 · อังกฤษ 25 · กฎหมาย/ข้าราชการที่ดี 25) เวลา 3 ชั่วโมง คะแนนเต็ม 200 ไม่หักคะแนนข้อผิด"),
       el("p", { class: "small muted" }, "เกณฑ์ผ่านตามวุฒิ " + (level ? level.name : "") + ": " +
         subjectsOf().map(function (s) { return s.short + " " + s.passPct[settings.level] + "%"; }).join(" · ") +
         " (ต้องผ่านทุกวิชา) · เปลี่ยนวุฒิได้ที่หน้าแรกหรือ ", el("a", { href: "#/settings" }, "ตั้งค่า")),
@@ -38,7 +38,37 @@
         el("li", null, "ตัวจับเวลาเดินตามเวลาจริง ปิดแท็บหรือรีเฟรชแล้วกลับมาทำต่อได้ หมดเวลาแล้วส่งอัตโนมัติ"),
         el("li", null, "ไม่เฉลยระหว่างสอบ ดูเฉลยได้หลังส่ง"),
         el("li", null, "คีย์ลัด: 1–5 เลือกตัวเลือก · ← → เปลี่ยนข้อ · F ทำเครื่องหมาย"),
-        el("li", null, "จำนวนข้อ 50/25/25 มาจากเว็บติวสอบ ไม่ได้ระบุในประกาศ"))));
+        el("li", null, "จัดชุดตามหลักสูตรการสอบ ก.พ. 2570: คิดวิเคราะห์ 50 (คณิต 35 + ไทย 15) · อังกฤษ 25 · กฎหมาย 25 แยกตามหัวข้อด้านล่าง"))));
+
+    // ผังข้อสอบ: จำนวนข้อต่อหัวข้อ และจำนวนที่สุ่มได้ในคลัง
+    var bp = App.CONFIG.blueprint || [];
+    if (bp.length) {
+      var have = {};
+      bank.questions.forEach(function (q) {
+        if (!App.Picker.isMockEligible(q, settings.mockOrigins, App.CONFIG)) return;
+        var b = App.Picker.bucketOf(q, App.CONFIG);
+        if (b) have[b] = (have[b] || 0) + 1;
+      });
+      var lastSec = null;
+      root.appendChild(el("h2", null, "ผังข้อสอบที่ใช้จัดชุด"));
+      root.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+        el("thead", null, el("tr", null, el("th", null, "วิชา / หัวข้อ"), el("th", { class: "num" }, "ข้อในชุดสอบ"), el("th", { class: "num" }, "สุ่มได้ในคลัง"))),
+        el("tbody", null, bp.map(function (b) {
+          var head = (b.section || ui.subjectName(b.subject, true));
+          var rows = [];
+          if (head !== lastSec) {
+            lastSec = head;
+            rows.push(el("tr", null, el("td", { colspan: "3" }, el("strong", null, head))));
+          }
+          var h = have[b.id] || 0;
+          rows.push(el("tr", null, el("td", null, "· " + b.name), el("td", { class: "num" }, b.n),
+            el("td", { class: "num" }, h < b.n ? el("span", { class: "badge warn", title: "คลังไม่พอ จะเติมด้วยข้ออื่นในวิชาเดียวกัน" }, h + " (ไม่พอ)") : String(h))));
+          return rows;
+        })))));
+      var lack = bp.filter(function (b) { return (have[b.id] || 0) < b.n; });
+      if (lack.length) root.appendChild(el("p", { class: "small muted" },
+        "หัวข้อที่คลังยังไม่พอ (" + lack.map(function (b) { return b.name; }).join(", ") + ") จะเติมด้วยข้ออื่นในวิชาเดียวกันให้ครบจำนวน"));
+    }
 
     var pool = App.Exam.checkPool(bank.questions, App.CONFIG, settings.mockOrigins);
     var shorts = pool.filter(function (p) { return p.short; });

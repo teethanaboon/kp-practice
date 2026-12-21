@@ -3,7 +3,8 @@ window.App = window.App || {};
 
 App.CONFIG = {
   examDurationMin: 180,
-  // จำนวนข้อ 50/25/25 มาจากเว็บติวสอบ ไม่ได้ระบุในประกาศ ก.พ. 2570
+  // จำนวนข้อ 50/25/25 และเกณฑ์ผ่าน ตามตารางหลักสูตรการสอบ ก.พ. 2570 ที่ Tee ส่งมา (21 ธ.ค. 2569)
+  // คิดวิเคราะห์ ผ่าน 60% (ปวช./ปวส./ปวท./ป.ตรี) 65% (ป.โท) · อังกฤษ 50% ทุกวุฒิ · กฎหมาย 60% ทุกวุฒิ
   subjects: [
     { id: "analytical", name: "ความสามารถในการคิดวิเคราะห์", short: "คิดวิเคราะห์", fullScore: 100, questions: 50,
       passPct: { below_bachelor: 60, bachelor: 60, master: 65 } },
@@ -13,7 +14,7 @@ App.CONFIG = {
       passPct: { below_bachelor: 60, bachelor: 60, master: 60 } }
   ],
   levels: [
-    { id: "below_bachelor", name: "ต่ำกว่าปริญญาตรี" },
+    { id: "below_bachelor", name: "ปวช. / ปวส. / ปวท." },
     { id: "bachelor", name: "ปริญญาตรี" },
     { id: "master", name: "ปริญญาโท" }
   ],
@@ -25,8 +26,35 @@ App.CONFIG = {
     { id: "paper", name: "รอบกระดาษ (Paper & Pencil)" },
     { id: "e-exam", name: "รอบ e-Exam (สอบด้วยคอมพิวเตอร์)" }
   ],
-  // สัดส่วนหัวข้อวิชาคิดวิเคราะห์ในชุดสอบเสมือนจริง
+  // (เดิม) สัดส่วนกลุ่มหัวข้อคิดวิเคราะห์ — ใช้เฉพาะเมื่อไม่มี blueprint
   analyticalGroups: { quantitative: 0.4, verbal: 0.3, abstract: 0.3 },
+  /* ผังข้อสอบ ก.พ. 2570 (Tee ส่งตารางหลักสูตรมา 21 ธ.ค. 2569) ใช้จัดชุดสอบเสมือนจริงทุกชุด
+     แต่ละหมวด: topics = หัวข้อในคลังที่นับเป็นหมวดนี้, passage = short/long (บทความสั้น/ยาว),
+     re = จับจากคำในโจทย์ (ตรวจก่อนหมวดอื่น) — หมวดไหนคลังไม่พอ จะเติมจากข้ออื่นในวิชาเดียวกัน */
+  blueprint: [
+    { subject: "analytical", section: "คณิตศาสตร์", id: "series", name: "อนุกรม", n: 5, topics: ["number_series"] },
+    { subject: "analytical", section: "คณิตศาสตร์", id: "math", name: "คณิตศาสตร์ทั่วไป", n: 4, topics: ["math_word", "percent_ratio", "probability_counting"] },
+    { subject: "analytical", section: "คณิตศาสตร์", id: "operate", name: "โอเปอร์เรต (Operate)", n: 1, topics: ["operation"] },
+    { subject: "analytical", section: "คณิตศาสตร์", id: "table", name: "ตาราง", n: 5, topics: ["table_chart"] },
+    { subject: "analytical", section: "คณิตศาสตร์", id: "analogy", name: "อุปมาอุปไมย", n: 5, topics: ["analogy"] },
+    { subject: "analytical", section: "คณิตศาสตร์", id: "symbolic", name: "เงื่อนไขสัญลักษณ์", n: 10, topics: ["symbolic_conditions"] },
+    { subject: "analytical", section: "คณิตศาสตร์", id: "logic", name: "เงื่อนไขภาษา", n: 5, topics: ["logic_conditions"] },
+    { subject: "analytical", section: "ภาษาไทย", id: "th_sentence", name: "ประโยคสนทนา/การใช้ภาษา", n: 5, topics: ["thai_usage"] },
+    { subject: "analytical", section: "ภาษาไทย", id: "th_short", name: "บทความสั้น", n: 5, topics: ["reading_comprehension"], passage: "short" },
+    { subject: "analytical", section: "ภาษาไทย", id: "th_long", name: "บทความยาว", n: 5, topics: ["reading_comprehension"], passage: "long" },
+    { subject: "english", id: "en_conv", name: "ประโยคสนทนา", n: 5, topics: ["conversation"] },
+    { subject: "english", id: "en_vocab", name: "คำศัพท์สำนวน", n: 5, topics: ["vocabulary"] },
+    { subject: "english", id: "en_grammar", name: "โครงสร้างประโยค", n: 5, topics: ["grammar", "error_identification"] },
+    { subject: "english", id: "en_reading", name: "อ่านและทำความเข้าใจเนื้อเรื่อง", n: 10, topics: ["reading"] },
+    { subject: "good_civil_servant", id: "law_criminal", name: "ประมวลกฎหมายอาญา (ความผิดต่อตำแหน่งหน้าที่ราชการ)", n: 2,
+      re: "ประมวลกฎหมายอาญา|ความผิดต่อตำแหน่งหน้าที่|เจ้าพนักงาน[^\\n]{0,40}(ทุจริต|เบียดบัง|ละเว้น)" },
+    { subject: "good_civil_servant", id: "law_admin", name: "พ.ร.บ. ระเบียบบริหารราชการแผ่นดิน 2534", n: 6, topics: ["state_admin_act"] },
+    { subject: "good_civil_servant", id: "law_governance", name: "พ.ร.ฎ. บริหารกิจการบ้านเมืองที่ดี 2546", n: 6, topics: ["good_governance_decree"] },
+    { subject: "good_civil_servant", id: "law_procedure", name: "พ.ร.บ. วิธีปฏิบัติราชการทางปกครอง 2539", n: 6, topics: ["admin_procedure_act"] },
+    { subject: "good_civil_servant", id: "law_tort", name: "พ.ร.บ. ความรับผิดทางละเมิดของเจ้าหน้าที่ 2539", n: 2, topics: ["tort_liability_act"] },
+    { subject: "good_civil_servant", id: "law_ethics", name: "พ.ร.บ. มาตรฐานทางจริยธรรม 2562", n: 3, topics: ["ethics_standards_act"] }
+  ],
+  longPassageChars: 600,        // บทความยาวตั้งแต่กี่ตัวอักษร (ต่ำกว่านี้/ไม่มีบทความแยก = บทความสั้น)
   realRecallWeight: 3,          // ให้น้ำหนักข้อสอบจริงมากกว่าคลังรุ่นเก่า
   avoidRecentAttempts: 3,       // เลี่ยงข้อที่อยู่ใน n ชุดสอบล่าสุดถ้าคลังพอ
   targetSecPerQuestion: 108,    // 1.8 นาที/ข้อ
