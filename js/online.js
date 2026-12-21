@@ -331,22 +331,25 @@ App.Online = (function () {
     }
     async function run() {
       var files = Array.prototype.slice.call(input.files || []);
+      // เลือกทั้งโฟลเดอร์ หรือทยอยเลือกเป็นชุด (รูปก่อน แล้ว bank.json + version.json ทีหลัง) ก็ได้
       var byName = {}, imgs = [];
       files.forEach(function (f) {
-        var rel = f.webkitRelativePath || f.name;
-        if (/\/img\/[^/]+$/.test(rel)) imgs.push(f); else byName[f.name] = f;
+        if (/\.(png|jpe?g|gif|webp)$/i.test(f.name)) imgs.push(f); else byName[f.name] = f;
       });
-      if (!byName["bank.json"] || !byName["version.json"]) { line("ไม่พบ bank.json / version.json — เลือกโฟลเดอร์ data\\online_upload"); return; }
+      if (!imgs.length && !byName["bank.json"] && !byName["version.json"]) { line("ไม่พบไฟล์ที่ใช้ได้ — เลือกโฟลเดอร์ data\\online_upload"); return; }
+      if (!!byName["bank.json"] !== !!byName["version.json"]) { line("ต้องเลือก bank.json กับ version.json พร้อมกัน"); return; }
       btn.disabled = true;
       try {
         for (var i = 0; i < imgs.length; i++) {
           await put("img/" + imgs[i].name, imgs[i]);
           if (i % 20 === 0 || i === imgs.length - 1) line("รูป " + (i + 1) + "/" + imgs.length);
         }
-        line("กำลังอัปโหลด bank.json ...");
-        await put("bank.json", byName["bank.json"]);
-        await put("version.json", byName["version.json"]); // อัปโหลดท้ายสุด เครื่องอื่นจะเห็นเวอร์ชันใหม่เมื่อทุกไฟล์พร้อม
-        line("เสร็จแล้ว ✔ เปิดหน้าแรกแล้วคลังจะอัปเดตอัตโนมัติ");
+        if (byName["bank.json"]) {
+          line("กำลังอัปโหลด bank.json ...");
+          await put("bank.json", byName["bank.json"]);
+          await put("version.json", byName["version.json"]); // อัปโหลดท้ายสุด เครื่องอื่นจะเห็นเวอร์ชันใหม่เมื่อทุกไฟล์พร้อม
+          line("เสร็จแล้ว ✔ เปิดหน้าแรกแล้วคลังจะอัปเดตอัตโนมัติ");
+        } else line("อัปโหลดรูปชุดนี้เสร็จ ✔");
       } catch (e) { line("ผิดพลาด: " + e.message); }
       btn.disabled = false;
     }
