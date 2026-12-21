@@ -45,6 +45,8 @@ App.router = (function () {
   }
 
   function setKeyHandler(fn) { keyHandler = fn; }
+  // เพิ่มหน้าเฉพาะเวอร์ชันออนไลน์ (js/online.js) เช่น #/scoreboard #/users
+  function addRoute(re, view, nav) { routes.push({ re: re, view: view, nav: nav || "" }); }
   // ฟังก์ชันที่ต้องเรียกก่อนเปลี่ยนหน้า (เช่น หยุดตัวจับเวลา)
   function onLeave(fn) { cleanups.push(fn); }
 
@@ -54,7 +56,7 @@ App.router = (function () {
     if (keyHandler) keyHandler(e);
   });
 
-  return { render: render, setKeyHandler: setKeyHandler, onLeave: onLeave };
+  return { render: render, setKeyHandler: setKeyHandler, onLeave: onLeave, addRoute: addRoute };
 })();
 
 App.applySettings = function (s) {

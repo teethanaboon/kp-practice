@@ -327,3 +327,6 @@ html[data-theme="dark"] .admin-list .w { color: #f0c36d; }
 .online-input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .online-sync { font-size: .8em; opacity: .75; padding: 6px 8px; align-self: center; white-space: nowrap; }
 .online-log { background: var(--surface-2); padding: 10px; border-radius: 8px; white-space: pre-wrap; min-height: 3em; }
+.online-me td { background: var(--primary-soft); font-weight: 600; }
+.online-emojis { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.online-emojis .btn { font-size: 1.2em; padding: 4px 8px; }

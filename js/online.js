@@ -120,14 +120,6 @@ App.Online = (function () {
         boot();
       } catch (err) { say(err.message); }
     }
-    async function doSignup() {
-      if (!email.value.trim() || pass.value.length < 6) { say("กรอกอีเมล และรหัสผ่านอย่างน้อย 6 ตัว"); return; }
-      try {
-        var j = await authPost("signup?redirect_to=" + encodeURIComponent(selfUrl()), { email: email.value.trim(), password: pass.value });
-        if (j.access_token) { setSession(j); boot(); return; }
-        say("สมัครแล้ว — เปิดอีเมลจาก Supabase แล้วกดลิงก์ยืนยัน จากนั้นกลับมาหน้านี้กด เข้าสู่ระบบ", "ok");
-      } catch (err) { say(err.message); }
-    }
     async function doForgot() {
       if (!email.value.trim()) { say("กรอกอีเมลก่อน แล้วกด ลืมรหัสผ่าน อีกครั้ง"); return; }
       try {
@@ -137,12 +129,11 @@ App.Online = (function () {
     }
     show(el("div", { class: "card online-login" },
       el("h1", null, "เข้าสู่ระบบ"),
-      el("p", { class: "muted" }, "แอปนี้ใช้ส่วนตัว เข้าได้เฉพาะอีเมลที่ได้รับอนุญาต ประวัติการฝึกจะซิงก์ทุกเครื่องที่เข้าด้วยอีเมลเดียวกัน"),
+      el("p", { class: "muted" }, "บัญชีผู้ใช้สร้างโดยผู้ดูแลเท่านั้น ใช้อีเมลและรหัสผ่านที่ได้รับจากผู้ดูแล ประวัติการฝึกจะซิงก์ทุกเครื่องที่เข้าด้วยบัญชีเดียวกัน"),
       el("form", { onsubmit: doLogin },
         el("p", null, email), el("p", null, pass),
         el("div", { class: "btn-row" },
           el("button", { class: "btn primary", type: "submit" }, "เข้าสู่ระบบ"),
-          el("button", { class: "btn", type: "button", onclick: doSignup }, "สมัคร (ครั้งแรก)"),
           el("span", { class: "spacer" }),
           el("button", { class: "btn ghost small", type: "button", onclick: doForgot }, "ลืมรหัสผ่าน"))),
       out));
@@ -360,6 +351,8 @@ App.Online = (function () {
     if (!nav || nav.querySelector(".online-extra")) return;
     syncLabel = el("span", { class: "online-extra online-sync", title: session.email || "" }, lastState || "ซิงก์แล้ว");
     nav.appendChild(syncLabel);
+    nav.appendChild(el("a", { class: "online-extra", href: "#/scoreboard", "data-nav": "scoreboard" }, "🏆 อันดับ"));
+    if (api.isAdmin) nav.appendChild(el("a", { class: "online-extra", href: "#/users", "data-nav": "users" }, "👥 ผู้ใช้"));
     nav.appendChild(el("a", {
       class: "online-extra", href: "#/",
       onclick: function (e) { e.preventDefault(); if (confirm("ออกจากระบบ และล้างข้อมูลในเครื่องนี้? (ประวัติถูกเก็บบนคลาวด์แล้ว)")) logout(false); }
@@ -427,6 +420,8 @@ App.Online = (function () {
       status("กำลังตรวจสิทธิ์...");
       var row = await allowRow();
       if (!row) { notAllowedView(); return; }
+      api.isAdmin = !!row.is_admin;
+      localStorage.setItem(P + "isAdmin", api.isAdmin ? "1" : "");
       if ((location.hash || "").indexOf("#/upload") === 0) {
         if (row.is_admin) uploadView();
         else show(el("div", { class: "notice bad" }, "เฉพาะผู้ดูแลเท่านั้น"));
@@ -462,9 +457,200 @@ App.Online = (function () {
     }
     App.storageOverride = syncingStorage();
     api.active = true;
+    if (api.isAdmin === undefined) api.isAdmin = localStorage.getItem(P + "isAdmin") === "1";
+    App.router.addRoute(/^#\/scoreboard\/?$/, "scoreboard", "scoreboard");
+    App.router.addRoute(/^#\/users\/?$/, "users", "users");
+    App.views.scoreboard = scoreboardView;
+    App.views.users = usersView;
     App.start();
     addNavExtras();
-    if (online) schedulePush(1500); // ส่งของรวมขึ้นคลาวด์ (กรณีเครื่องนี้มีประวัติเก่า)
+    if (online) {
+      schedulePush(1500); // ส่งของรวมขึ้นคลาวด์ (กรณีเครื่องนี้มีประวัติเก่า)
+      // ยังไม่มีชื่ออวตาร → พาไปตั้งที่หน้าสกอร์บอร์ด (ครั้งเดียวต่อการเปิดแอป)
+      getProfile().then(function (p) {
+        if (!p && !sessionStorage.getItem(P + "askedAvatar")) {
+          sessionStorage.setItem(P + "askedAvatar", "1");
+          location.hash = "#/scoreboard";
+        }
+      }, function () { /* ข้าม */ });
+    }
+  }
+
+  /* ---------- โปรไฟล์ (ชื่ออวตาร) + สกอร์บอร์ด ---------- */
+  var EMOJIS = ["🙂", "😎", "🤓", "🦊", "🐯", "🐼", "🐸", "🦉", "🐙", "🦄", "🐢", "🐧", "🐶", "🐱", "🐵", "🦁", "🐰", "🐻", "🚀", "⭐", "🔥", "🌈", "🍀", "📚"];
+
+  async function getProfile() {
+    var r = await call("/rest/v1/profiles?select=avatar_name,avatar_emoji", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var rows = await r.json();
+    return rows[0] || null;
+  }
+
+  async function saveProfile(name, emoji) {
+    var r = await call("/rest/v1/profiles?on_conflict=user_id", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ user_id: session.user_id, avatar_name: name, avatar_emoji: emoji, updated_at: new Date().toISOString() })
+    });
+    if (!r.ok) throw new Error("บันทึกไม่สำเร็จ (HTTP " + r.status + ")");
+  }
+
+  function scoreboardView(root) {
+    App.ui.setTitle("สกอร์บอร์ด");
+    root.appendChild(el("h1", null, "🏆 สกอร์บอร์ด"));
+    var meBox = el("div", { class: "card" }, el("p", { class: "muted" }, "กำลังโหลด..."));
+    var board = el("div", null, el("p", { class: "muted" }, "กำลังโหลดอันดับ..."));
+    root.appendChild(meBox);
+    root.appendChild(el("h2", null, "อันดับผู้ใช้ทั้งหมด"));
+    root.appendChild(board);
+    root.appendChild(el("p", { class: "small muted" },
+      "จัดอันดับจากคะแนนสอบเสมือนจริงสูงสุด (เต็ม 200) แล้วตามจำนวนข้อที่ฝึก · คะแนนมาจากประวัติที่ซิงก์ขึ้นคลาวด์ · แสดงเฉพาะชื่ออวตาร ไม่แสดงอีเมล"));
+
+    getProfile().then(function (p) { drawMe(p); }, function (e) { meBox.textContent = "โหลดโปรไฟล์ไม่สำเร็จ: " + e.message; });
+    loadBoard();
+
+    function drawMe(p) {
+      var picked = (p && p.avatar_emoji) || EMOJIS[0];
+      var name = el("input", { type: "text", class: "online-input", maxlength: "30", placeholder: "ชื่ออวตาร (2–30 ตัวอักษร)", style: "max-width:320px" });
+      name.value = (p && p.avatar_name) || "";
+      var chips = el("div", { class: "online-emojis" }, EMOJIS.map(function (em) {
+        return el("button", { type: "button", class: "btn small" + (em === picked ? " on" : ""), onclick: function (ev) {
+          picked = em;
+          Array.prototype.forEach.call(chips.children, function (b) { b.classList.remove("on"); });
+          ev.currentTarget.classList.add("on");
+        } }, em);
+      }));
+      var msg = el("span", { class: "small" });
+      meBox.textContent = "";
+      meBox.appendChild(el("h2", { style: "margin-top:0" }, "ชื่ออวตารของฉัน"));
+      if (!p) meBox.appendChild(el("div", { class: "notice warn" }, "ตั้งชื่ออวตารก่อน เพื่อให้ชื่อของคุณขึ้นในสกอร์บอร์ด (คนอื่นจะเห็นแค่ชื่อนี้ ไม่เห็นอีเมล)"));
+      meBox.appendChild(el("p", null, name));
+      meBox.appendChild(el("div", { class: "small muted" }, "เลือกรูปอวตาร"));
+      meBox.appendChild(chips);
+      meBox.appendChild(el("div", { class: "btn-row" },
+        el("button", { class: "btn primary", type: "button", onclick: async function () {
+          var n = name.value.trim();
+          if (n.length < 2 || n.length > 30) { msg.textContent = "ชื่อต้องยาว 2–30 ตัวอักษร"; return; }
+          try { await saveProfile(n, picked); msg.textContent = "บันทึกแล้ว ✔"; loadBoard(); }
+          catch (e) { msg.textContent = e.message; }
+        } }, "บันทึกชื่ออวตาร"), msg));
+    }
+
+    async function loadBoard() {
+      try {
+        if (pushTimer || !lastState.startsWith("ซิงก์แล้ว")) await push(false); // ส่งคะแนนล่าสุดของเราก่อน
+      } catch (e) { /* ข้าม */ }
+      try {
+        var r = await call("/rest/v1/rpc/leaderboard", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        var rows = await r.json();
+        board.textContent = "";
+        if (!rows.length) { board.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อมูล")); return; }
+        board.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+          el("thead", null, el("tr", null, el("th", null, "อันดับ"), el("th", null, "ผู้ใช้"),
+            el("th", { class: "num" }, "สอบเสมือนจริงสูงสุด"), el("th", { class: "num" }, "สอบไป (ครั้ง)"),
+            el("th", { class: "num" }, "ข้อที่ฝึก"), el("th", { class: "num" }, "ตอบถูก"), el("th", null, "สอบล่าสุด"))),
+          el("tbody", null, rows.map(function (x, i) {
+            var medal = i === 0 && x.best_mock != null ? "🥇" : i === 1 && x.best_mock != null ? "🥈" : i === 2 && x.best_mock != null ? "🥉" : String(i + 1);
+            var acc = x.answered ? Math.round(x.correct / x.answered * 100) + "%" : "-";
+            return el("tr", { class: x.is_me ? "online-me" : null },
+              el("td", null, medal),
+              el("td", null, x.avatar_emoji + " " + x.avatar_name + (x.is_me ? " (คุณ)" : "")),
+              el("td", { class: "num" }, x.best_mock == null ? "-" : App.util.fmtNum(Number(x.best_mock)) + "/200"),
+              el("td", { class: "num" }, String(x.mock_count || 0)),
+              el("td", { class: "num" }, String(x.answered || 0)),
+              el("td", { class: "num" }, acc),
+              el("td", { class: "small nowrap" }, x.last_mock_at ? App.util.thaiDateTime(Number(x.last_mock_at)) : "-"));
+          })))));
+      } catch (e) {
+        board.textContent = "";
+        board.appendChild(el("div", { class: "notice bad" }, "โหลดอันดับไม่สำเร็จ: " + e.message));
+      }
+    }
+  }
+
+  /* ---------- จัดการผู้ใช้ (ผู้ดูแลเท่านั้น) ผ่าน Edge Function admin-users ---------- */
+  async function adminCall(body) {
+    var r = await call("/functions/v1/admin-users", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok || j.error) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  }
+
+  function randomPassword() {
+    var cs = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", out = "";
+    var a = new Uint32Array(10);
+    crypto.getRandomValues(a);
+    for (var i = 0; i < a.length; i++) out += cs[a[i] % cs.length];
+    return out;
+  }
+
+  function usersView(root) {
+    App.ui.setTitle("จัดการผู้ใช้");
+    root.appendChild(el("h1", null, "👥 จัดการผู้ใช้"));
+    if (!api.isAdmin) { root.appendChild(el("div", { class: "notice bad" }, "เฉพาะผู้ดูแลเท่านั้น")); return; }
+    var email = el("input", { type: "email", class: "online-input", placeholder: "อีเมลผู้ใช้", autocomplete: "off" });
+    var pass = el("input", { type: "text", class: "online-input", placeholder: "รหัสผ่าน (อย่างน้อย 8 ตัว)", autocomplete: "new-password" });
+    var name = el("input", { type: "text", class: "online-input", placeholder: "ชื่ออวตาร (ไม่บังคับ ผู้ใช้ตั้งเองได้)", maxlength: "30" });
+    var isAdm = el("input", { type: "checkbox" });
+    var msg = el("div");
+    var list = el("div", null, el("p", { class: "muted" }, "กำลังโหลด..."));
+    function say(t, k) { msg.textContent = ""; msg.appendChild(el("div", { class: "notice " + (k || "bad") }, t)); }
+    root.appendChild(el("div", { class: "card" },
+      el("h2", { style: "margin-top:0" }, "เพิ่มผู้ใช้ใหม่"),
+      el("p", { class: "small muted" }, "ผู้ใช้สมัครเองไม่ได้ ผู้ดูแลสร้างบัญชีให้ แล้วส่งอีเมลกับรหัสผ่านให้ผู้ใช้เอง (เข้าใช้ได้ทันที ไม่ต้องยืนยันอีเมล)"),
+      el("p", null, email),
+      el("div", { class: "btn-row tight" }, pass, el("button", { class: "btn small", type: "button", onclick: function () { pass.value = randomPassword(); } }, "สุ่มรหัส")),
+      el("p", null, name),
+      el("label", { class: "small" }, isAdm, " ให้สิทธิ์ผู้ดูแล (เพิ่ม/ลบผู้ใช้ และอัปโหลดคลังได้)"),
+      el("div", { class: "btn-row" }, el("button", { class: "btn primary", type: "button", onclick: async function () {
+        try {
+          await adminCall({ action: "create", email: email.value.trim(), password: pass.value, avatar_name: name.value.trim(), is_admin: isAdm.checked });
+          say("สร้างบัญชีแล้ว ✔ ส่งให้ผู้ใช้: อีเมล " + email.value.trim() + " · รหัสผ่าน " + pass.value + " · ลิงก์ " + selfUrl(), "ok");
+          email.value = ""; pass.value = ""; name.value = ""; isAdm.checked = false;
+          load();
+        } catch (e) { say(e.message); }
+      } }, "สร้างบัญชี")),
+      msg));
+    root.appendChild(el("h2", null, "ผู้ใช้ทั้งหมด"));
+    root.appendChild(list);
+    load();
+
+    async function load() {
+      try {
+        var j = await adminCall({ action: "list" });
+        list.textContent = "";
+        list.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+          el("thead", null, el("tr", null, el("th", null, "อวตาร"), el("th", null, "อีเมล"), el("th", null, "สิทธิ์"), el("th", null, "เข้าใช้ล่าสุด"), el("th", null, ""))),
+          el("tbody", null, j.users.map(function (u) {
+            var me = u.user_id === session.user_id;
+            return el("tr", { class: me ? "online-me" : null },
+              el("td", null, u.avatar_name ? (u.avatar_emoji || "🙂") + " " + u.avatar_name : el("span", { class: "muted" }, "ยังไม่ตั้ง")),
+              el("td", null, u.email, u.has_account ? null : el("div", { class: "small muted" }, "ยังไม่มีบัญชี")),
+              el("td", null, u.is_admin ? "ผู้ดูแล" : "ผู้ใช้"),
+              el("td", { class: "small nowrap" }, u.last_sign_in_at ? App.util.thaiDateTime(Date.parse(u.last_sign_in_at)) : "-"),
+              el("td", { class: "nowrap" },
+                u.user_id ? el("button", { class: "btn small", type: "button", onclick: async function () {
+                  var np = window.prompt("ตั้งรหัสผ่านใหม่ให้ " + u.email + " (อย่างน้อย 8 ตัว)", randomPassword());
+                  if (!np) return;
+                  try { await adminCall({ action: "set_password", user_id: u.user_id, password: np }); say("ตั้งรหัสใหม่ให้ " + u.email + " แล้ว: " + np, "ok"); }
+                  catch (e) { say(e.message); }
+                } }, "ตั้งรหัสใหม่") : null,
+                me ? null : el("button", { class: "btn small", type: "button", onclick: async function () {
+                  try { await adminCall({ action: "set_admin", email: u.email, is_admin: !u.is_admin }); load(); } catch (e) { say(e.message); }
+                } }, u.is_admin ? "ถอดสิทธิ์ผู้ดูแล" : "ตั้งเป็นผู้ดูแล"),
+                me ? null : el("button", { class: "btn small danger", type: "button", onclick: async function () {
+                  if (!window.confirm("ลบผู้ใช้ " + u.email + " ? บัญชีและประวัติการฝึกของผู้ใช้นี้จะถูกลบถาวร")) return;
+                  try { await adminCall({ action: "remove", email: u.email, user_id: u.user_id }); load(); } catch (e) { say(e.message); }
+                } }, "ลบ")));
+          })))));
+      } catch (e) {
+        list.textContent = "";
+        list.appendChild(el("div", { class: "notice bad" }, "โหลดรายชื่อไม่สำเร็จ: " + e.message));
+      }
+    }
   }
 
   api.boot = boot;
