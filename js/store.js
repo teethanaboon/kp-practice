@@ -1,0 +1,204 @@
+/* อ่าน/เขียน localStorage (key ขึ้นต้น ocsc-mock:v1:) — ดู SPEC หัวข้อ 5
+   App.Store.create(storage) ใช้ทดสอบกับ storage ปลอมได้ */
+window.App = window.App || {};
+
+App.Store = (function () {
+  var KEYS = ["settings", "attempts", "inProgress", "practice", "qstats", "reports", "verifiedOverrides", "flashcards"];
+  var DEFAULTS = {
+    settings: function () {
+      return {
+        level: "bachelor",
+        mockOrigins: { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false },
+        fontSize: "normal",
+        theme: "light",
+        scratchpad: false,
+        sound: true
+      };
+    },
+    attempts: function () { return []; },
+    inProgress: function () { return null; },
+    practice: function () { return null; },
+    qstats: function () { return {}; },
+    reports: function () { return []; },
+    verifiedOverrides: function () { return {}; },
+    flashcards: function () { return {}; }
+  };
+
+  function memoryStorage() {
+    var m = {};
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+      setItem: function (k, v) { m[k] = String(v); },
+      removeItem: function (k) { delete m[k]; }
+    };
+  }
+
+  function create(storage, prefix) {
+    prefix = prefix || (App.CONFIG && App.CONFIG.storagePrefix) || "ocsc-mock:v1:";
+    var ok = true;
+    if (!storage) {
+      try {
+        storage = window.localStorage;
+        storage.setItem(prefix + "__test", "1");
+        storage.removeItem(prefix + "__test");
+      } catch (e) {
+        ok = false;
+        storage = memoryStorage();
+      }
+    }
+
+    function get(key) {
+      var raw = null;
+      try { raw = storage.getItem(prefix + key); } catch (e) { raw = null; }
+      if (raw === null) return DEFAULTS[key] ? DEFAULTS[key]() : null;
+      try {
+        var v = JSON.parse(raw);
+        if (key === "settings") return mergeSettings(v);
+        return v;
+      } catch (e) {
+        return DEFAULTS[key] ? DEFAULTS[key]() : null;
+      }
+    }
+
+    function set(key, value) {
+      try {
+        if (value === null || value === undefined) storage.removeItem(prefix + key);
+        else storage.setItem(prefix + key, JSON.stringify(value));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function update(key, fn) {
+      var v = fn(get(key));
+      set(key, v);
+      return v;
+    }
+
+    function mergeSettings(v) {
+      var d = DEFAULTS.settings();
+      if (!v || typeof v !== "object") return d;
+      Object.keys(d).forEach(function (k) {
+        if (v[k] === undefined) return;
+        if (k === "mockOrigins" && typeof v[k] === "object") {
+          Object.keys(d.mockOrigins).forEach(function (o) {
+            if (typeof v[k][o] === "boolean") d.mockOrigins[o] = v[k][o];
+          });
+        } else {
+          d[k] = v[k];
+        }
+      });
+      return d;
+    }
+
+    // บันทึกผลตอบต่อข้อ: ใช้ทำสมุดข้อผิดและ "ยังไม่เคยทำ"
+    function recordAnswers(questions, answers, at) {
+      at = at || Date.now();
+      return update("qstats", function (st) {
+        questions.forEach(function (q) {
+          if (q.answer === null || q.answer === undefined) return;
+          var a = answers[q.id];
+          if (a === undefined || a === null) return;
+          var s = st[q.id] || { seen: 0, correct: 0, wrong: 0, lastAt: 0, streak: 0 };
+          s.seen++;
+          if (a === q.answer) { s.correct++; s.streak = (s.streak > 0 ? s.streak : 0) + 1; }
+          else { s.wrong++; s.streak = 0; }
+          s.lastAt = at;
+          st[q.id] = s;
+        });
+        return st;
+      });
+    }
+
+    function addAttempt(attempt) {
+      update("attempts", function (list) { list.push(attempt); return list; });
+      return attempt;
+    }
+
+    function findAttempt(id) {
+      var list = get("attempts");
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+      return null;
+    }
+
+    function exportAll() {
+      var data = {};
+      KEYS.forEach(function (k) { data[k] = get(k); });
+      return { app: "ocsc-mock", version: 1, exportedAt: new Date().toISOString(), data: data };
+    }
+
+    // ตรวจรูปแบบไฟล์นำเข้า คืน {ok, errors[]}
+    function validateImport(obj) {
+      var errors = [];
+      if (!obj || typeof obj !== "object") errors.push("ไฟล์ไม่ใช่ JSON object");
+      else {
+        if (obj.app !== "ocsc-mock") errors.push("ไม่ใช่ไฟล์ส่งออกจากแอปนี้ (app ต้องเป็น ocsc-mock)");
+        if (obj.version !== 1) errors.push("version ไม่รองรับ");
+        if (!obj.data || typeof obj.data !== "object") errors.push("ไม่มีส่วน data");
+        else {
+          var d = obj.data;
+          if (d.attempts !== undefined && !Array.isArray(d.attempts)) errors.push("attempts ต้องเป็นรายการ");
+          if (d.reports !== undefined && !Array.isArray(d.reports)) errors.push("reports ต้องเป็นรายการ");
+          ["settings", "qstats", "verifiedOverrides", "flashcards"].forEach(function (k) {
+            if (d[k] !== undefined && (d[k] === null || typeof d[k] !== "object" || Array.isArray(d[k])))
+              errors.push(k + " ต้องเป็น object");
+          });
+        }
+      }
+      return { ok: errors.length === 0, errors: errors };
+    }
+
+    function importAll(obj) {
+      var v = validateImport(obj);
+      if (!v.ok) return v;
+      KEYS.forEach(function (k) { if (obj.data[k] !== undefined) set(k, obj.data[k]); });
+      return v;
+    }
+
+    /* รวมข้อมูลจากอีกเครื่องเข้ากับเครื่องนี้ (ไม่ลบของเดิม)
+       attempts/reports: รวมโดยไม่ซ้ำ id/เวลา, qstats/flashcards: ใช้รายการที่อัปเดตล่าสุดต่อข้อ,
+       verifiedOverrides: รวมกัน, settings/inProgress/practice: คงของเครื่องนี้ */
+    function mergeImport(obj) {
+      var v = validateImport(obj);
+      if (!v.ok) return v;
+      var d = obj.data;
+      if (Array.isArray(d.attempts)) update("attempts", function (list) {
+        var seen = {};
+        list.forEach(function (a) { seen[a.id] = true; });
+        d.attempts.forEach(function (a) { if (a && a.id && !seen[a.id]) { list.push(a); seen[a.id] = true; } });
+        list.sort(function (x, y) { return (x.finishedAt || 0) - (y.finishedAt || 0); });
+        return list;
+      });
+      if (Array.isArray(d.reports)) update("reports", function (list) {
+        var key = function (r) { return r.qid + "|" + r.at; };
+        var seen = {};
+        list.forEach(function (r) { seen[key(r)] = true; });
+        d.reports.forEach(function (r) { if (r && !seen[key(r)]) list.push(r); });
+        return list;
+      });
+      ["qstats", "flashcards"].forEach(function (k) {
+        if (!d[k]) return;
+        update(k, function (cur) {
+          Object.keys(d[k]).forEach(function (qid) {
+            var a = cur[qid], b = d[k][qid];
+            if (!a || ((b && b.lastAt) || 0) > ((a && a.lastAt) || 0)) cur[qid] = b;
+          });
+          return cur;
+        });
+      });
+      if (d.verifiedOverrides) update("verifiedOverrides", function (cur) { return Object.assign(cur, d.verifiedOverrides); });
+      return v;
+    }
+
+    function clearAll() { KEYS.forEach(function (k) { set(k, null); }); }
+
+    return {
+      persistent: ok, get: get, set: set, update: update, recordAnswers: recordAnswers,
+      addAttempt: addAttempt, findAttempt: findAttempt,
+      exportAll: exportAll, validateImport: validateImport, importAll: importAll, mergeImport: mergeImport, clearAll: clearAll
+    };
+  }
+
+  return { create: create, memoryStorage: memoryStorage, KEYS: KEYS };
+})();

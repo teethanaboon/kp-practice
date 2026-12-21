@@ -1,0 +1,175 @@
+/* ประวัติคะแนน (SPEC 3.8) #/history และตั้งค่า (SPEC 3.9) #/settings */
+(function () {
+  var el = App.util.el;
+  var COLORS = { analytical: "#1f3f74", english: "#17703f", good_civil_servant: "#b26a00" };
+
+  function svg(tag, attrs) {
+    var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    for (var i = 2; i < arguments.length; i++) if (arguments[i]) n.appendChild(arguments[i]);
+    return n;
+  }
+
+  // คะแนนรายวิชาเป็นร้อยละของการสอบเสมือนจริงแต่ละครั้ง
+  function seriesOf(mocks) {
+    return mocks.map(function (a) {
+      var m = (a.scores && a.scores.mock) || null;
+      var row = { at: a.finishedAt, total: m ? m.total : 0, full: m ? m.full : 0 };
+      App.CONFIG.subjects.forEach(function (s) {
+        var r = m && m.subjects[s.id];
+        row[s.id] = r && r.total ? Math.round(r.score / r.full * 1000) / 10 : null;
+      });
+      return row;
+    });
+  }
+
+  function chart(rows, level) {
+    var W = 640, H = 240, L = 40, R = 12, T = 14, B = 30;
+    var pw = W - L - R, ph = H - T - B;
+    var x = function (i) { return L + (rows.length === 1 ? pw / 2 : pw * i / (rows.length - 1)); };
+    var y = function (p) { return T + ph * (1 - p / 100); };
+    var g = svg("svg", { viewBox: "0 0 " + W + " " + H, class: "chart", role: "img", "aria-label": "กราฟคะแนนรายวิชาเป็นร้อยละ" });
+    [0, 25, 50, 75, 100].forEach(function (p) {
+      g.appendChild(svg("line", { x1: L, x2: W - R, y1: y(p), y2: y(p), stroke: "#ddd8cc", "stroke-width": 1 }));
+      var t = svg("text", { x: L - 6, y: y(p) + 4, "text-anchor": "end", "font-size": 11, fill: "#6b7385" });
+      t.textContent = p + "%"; g.appendChild(t);
+    });
+    // เส้นเกณฑ์ผ่าน (ตามวุฒิปัจจุบัน)
+    var pcts = {};
+    App.CONFIG.subjects.forEach(function (s) { pcts[s.passPct[level]] = (pcts[s.passPct[level]] || []).concat([s.short]); });
+    Object.keys(pcts).forEach(function (p) {
+      g.appendChild(svg("line", { x1: L, x2: W - R, y1: y(+p), y2: y(+p), stroke: "#b3261e", "stroke-width": 1, "stroke-dasharray": "5 4", opacity: .7 }));
+      var t = svg("text", { x: W - R - 2, y: y(+p) - 4, "text-anchor": "end", "font-size": 10, fill: "#b3261e" });
+      t.textContent = "เกณฑ์ " + p + "% (" + pcts[p].join(", ") + ")"; g.appendChild(t);
+    });
+    App.CONFIG.subjects.forEach(function (s) {
+      var pts = rows.map(function (r, i) { return r[s.id] === null ? null : [x(i), y(r[s.id]), r[s.id], r.at]; }).filter(Boolean);
+      if (pts.length > 1) g.appendChild(svg("polyline", { points: pts.map(function (p) { return p[0] + "," + p[1]; }).join(" "), fill: "none", stroke: COLORS[s.id], "stroke-width": 2.5 }));
+      pts.forEach(function (p) {
+        var c = svg("circle", { cx: p[0], cy: p[1], r: 4, fill: COLORS[s.id] });
+        var tt = svg("title"); tt.textContent = s.short + " " + p[2] + "% · " + App.util.thaiDate(p[3]);
+        c.appendChild(tt); g.appendChild(c);
+      });
+    });
+    rows.forEach(function (r, i) {
+      if (rows.length > 12 && i % Math.ceil(rows.length / 12)) return;
+      var t = svg("text", { x: x(i), y: H - 10, "text-anchor": "middle", "font-size": 10, fill: "#6b7385" });
+      t.textContent = "#" + (i + 1); g.appendChild(t);
+    });
+    return g;
+  }
+
+  App.views.history = function (root) {
+    var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
+    var settings = store.get("settings");
+    ui.setTitle("ประวัติคะแนน");
+    root.appendChild(el("h1", null, "ประวัติคะแนน"));
+    var attempts = store.get("attempts");
+    var mocks = attempts.filter(function (a) { return a.mode === "mock"; });
+
+    if (!mocks.length) {
+      root.appendChild(el("div", { class: "empty" }, "ยังไม่เคยสอบเสมือนจริง ",
+        el("a", { href: "#/exam" }, "เริ่มสอบเสมือนจริง")));
+    } else {
+      var rows = seriesOf(mocks);
+      root.appendChild(el("h2", null, "คะแนนแต่ละวิชา (ร้อยละ)"));
+      root.appendChild(el("div", { class: "card" }, chart(rows, settings.level),
+        el("div", { class: "legend-row small" }, App.CONFIG.subjects.map(function (s) {
+          return el("span", null, el("i", { style: "background:" + COLORS[s.id] }), s.short);
+        }))));
+
+      root.appendChild(el("h2", null, "การสอบเสมือนจริงทั้งหมด (" + mocks.length + " ครั้ง)"));
+      root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", null,
+        el("thead", null, el("tr", null, el("th", null, "วันที่"), el("th", { class: "num" }, "รวม"),
+          App.CONFIG.subjects.map(function (s) { return el("th", { class: "num" }, s.short); }),
+          el("th", null, "ผล"), el("th", { class: "num" }, "เวลา"), el("th", null, ""))),
+        el("tbody", null, mocks.slice().reverse().map(function (a) {
+          var m = a.scores && a.scores.mock;
+          return el("tr", null,
+            el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)),
+            el("td", { class: "num" }, m ? App.util.fmtNum(m.total) + "/" + m.full : "-"),
+            App.CONFIG.subjects.map(function (s) {
+              var r = m && m.subjects[s.id];
+              return el("td", { class: "num" + (r && r.pass === false ? " bad-text" : "") }, r && r.total ? App.util.fmtNum(r.score) + "/" + r.full : "-");
+            }),
+            el("td", null, el("span", { class: "badge " + (a.pass ? "ok" : "bad") }, a.pass ? "ผ่าน" : "ไม่ผ่าน")),
+            el("td", { class: "num nowrap" }, App.util.formatDuration(a.durationSec)),
+            el("td", null, el("a", { href: "#/review/" + a.id }, "ดูเฉลย")));
+        }))))));
+    }
+
+    // ความแม่นยำรายหัวข้อสะสม (จาก qstats ทุกโหมด)
+    var qstats = store.get("qstats"), agg = {}, seenTotal = 0;
+    bank.questions.forEach(function (q) {
+      if (q.format !== "mcq" || q.answer === null) return;
+      var k = q.subject + "/" + q.topic;
+      var a = agg[k] || (agg[k] = { correct: 0, attempts: 0, seen: 0, total: 0 });
+      a.total++;
+      var st = qstats[q.id];
+      if (st && st.seen) { a.seen++; seenTotal++; a.correct += st.correct; a.attempts += st.correct + st.wrong; }
+    });
+    var keys = Object.keys(agg).filter(function (k) { return agg[k].attempts > 0; })
+      .sort(function (p, q) { return agg[p].correct / agg[p].attempts - agg[q].correct / agg[q].attempts; });
+    root.appendChild(el("h2", null, "ความแม่นยำรายหัวข้อสะสม"));
+    var answerable = bank.questions.filter(function (q) { return q.format === "mcq" && q.answer !== null; }).length;
+    root.appendChild(el("p", { class: "small muted" }, "นับจากทุกโหมด (สอบ รายรอบ ฝึก) · เคยทำแล้ว " + seenTotal + " จาก " + answerable + " ข้อในคลัง · เรียงจากอ่อนไปเก่ง"));
+    if (!keys.length) root.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อมูล ลองฝึกหรือสอบก่อน"));
+    else root.appendChild(el("div", { class: "card" }, keys.map(function (k) {
+      var p = k.split("/"), a = agg[k];
+      return el("div", null, ui.accBar(ui.subjectName(p[0], true) + " · " + ui.topicName(p[0], p[1]), a.correct, a.attempts),
+        el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "เคยทำ " + a.seen + "/" + a.total + " ข้อในคลัง"));
+    })));
+
+    var others = attempts.filter(function (a) { return a.mode !== "mock"; });
+    if (others.length) {
+      root.appendChild(el("h2", null, "ฝึกและข้อสอบรายรอบล่าสุด"));
+      root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", null,
+        el("tbody", null, others.slice(-15).reverse().map(function (a) {
+          var s = a.scores || {};
+          var label = a.mode === "round" ? "รายรอบ · " + ((bank.set(a.setId) || {}).title || a.setId) : "ฝึกรายหัวข้อ";
+          return el("tr", null, el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)), el("td", null, label),
+            el("td", { class: "num" }, (s.correct || 0) + "/" + (s.total || 0)), el("td", null, el("a", { href: "#/review/" + a.id }, "ดูเฉลย")));
+        }))))));
+    }
+
+    root.appendChild(el("div", { class: "btn-row" },
+      el("a", { class: "btn primary", href: "#/exam" }, "สอบเสมือนจริง"),
+      el("a", { class: "btn", href: "#/data" }, "ส่งออก / นำเข้า / ล้างประวัติ"),
+      el("a", { class: "btn", href: "#/settings" }, "ตั้งค่า")));
+  };
+
+  /* ---------- ตั้งค่า ---------- */
+  App.views.settings = function (root) {
+    var store = App.ctx.store;
+    var s = store.get("settings");
+    App.ui.setTitle("ตั้งค่า");
+    root.appendChild(el("h1", null, "ตั้งค่า"));
+    function setv(fn) { store.update("settings", function (x) { fn(x); return x; }); App.applySettings(store.get("settings")); App.router.render(); }
+    function radios(name, cur, opts, fn) {
+      return el("div", { class: "choice-chips" }, opts.map(function (o) {
+        return el("label", { class: "chip-input" },
+          el("input", { type: "radio", name: name, checked: cur === o[0], onchange: function () { setv(function (x) { fn(x, o[0]); }); } }),
+          el("span", null, o[1]));
+      }));
+    }
+    function check(label, on, fn) {
+      return el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!on, onchange: function () { setv(fn); } }), el("span", null, label));
+    }
+    root.appendChild(el("fieldset", null, el("legend", null, "วุฒิที่ใช้สมัคร (เกณฑ์ผ่าน)"),
+      radios("level", s.level, App.CONFIG.levels.map(function (l) { return [l.id, l.name]; }), function (x, v) { x.level = v; })));
+    root.appendChild(el("fieldset", null, el("legend", null, "ที่มาเฉลยที่ยอมให้ใช้ในชุดสอบเสมือนจริง"),
+      el("p", { class: "small muted" }, "เฉลยจากต้นทางใช้เสมอ · ข้อที่โจทย์/ตัวเลือกในต้นฉบับผิด และข้อซ้ำ ไม่ถูกสุ่มเข้าชุดสอบ"),
+      check("เฉลยที่ Claude คิดเอง ความมั่นใจสูง", s.mockOrigins.claude_high, function (x) { x.mockOrigins.claude_high = !x.mockOrigins.claude_high; }),
+      check("เฉลยที่ Claude คิดเอง ความมั่นใจกลาง", s.mockOrigins.claude_medium, function (x) { x.mockOrigins.claude_medium = !x.mockOrigins.claude_medium; }),
+      check("เฉลยที่ Claude คิดเอง ความมั่นใจต่ำ", s.mockOrigins.claude_low, function (x) { x.mockOrigins.claude_low = !x.mockOrigins.claude_low; })));
+    root.appendChild(el("fieldset", null, el("legend", null, "การแสดงผล"),
+      el("div", { class: "small muted" }, "ขนาดตัวอักษร"),
+      radios("font", s.fontSize, [["normal", "ปกติ"], ["large", "ใหญ่"], ["xlarge", "ใหญ่มาก"]], function (x, v) { x.fontSize = v; }),
+      el("div", { class: "small muted", style: "margin-top:10px" }, "ธีม"),
+      radios("theme", s.theme, [["light", "สว่าง"], ["dark", "มืด"]], function (x, v) { x.theme = v; })));
+    root.appendChild(el("fieldset", null, el("legend", null, "ระหว่างสอบ"),
+      check("เปิดกระดาษทดไว้ตั้งแต่เริ่ม", s.scratchpad, function (x) { x.scratchpad = !x.scratchpad; }),
+      check("เสียงเตือนเมื่อเหลือเวลา 30, 10, 5 นาที", s.sound, function (x) { x.sound = !x.sound; })));
+    root.appendChild(el("p", { class: "small muted" }, "บันทึกอัตโนมัติในเครื่องนี้ · สำรองหรือย้ายเครื่องได้ที่ ", el("a", { href: "#/data" }, "ข้อมูลของฉัน")));
+  };
+})();

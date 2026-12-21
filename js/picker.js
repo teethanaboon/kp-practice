@@ -1,0 +1,137 @@
+/* สุ่มชุดสอบ/ชุดฝึก (pure functions) — ดู SPEC 3.2 และ 3.4 */
+window.App = window.App || {};
+
+App.Picker = (function () {
+  var DEFAULT_ORIGINS = { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false };
+
+  function originAllowed(q, origins) {
+    origins = origins || DEFAULT_ORIGINS;
+    if (q.answer_origin === "claude") return !!origins["claude_" + (q.answer_confidence || "low")];
+    return !!origins[q.answer_origin];
+  }
+
+  function hasAnswer(q) { return q.format === "mcq" && q.answer !== null && q.answer !== undefined; }
+
+  /* ข้อที่สุ่มเข้าชุดสอบเสมือนจริงได้ */
+  function isMockEligible(q, origins, config) {
+    var bad = (config && config.excludeFromMockFlags) || ["source_error", "incomplete_choices", "needs_image"];
+    if (!hasAnswer(q) || q.duplicate_of) return false;
+    if ((q.flags || []).some(function (f) { return bad.indexOf(f) >= 0; })) return false;
+    return originAllowed(q, origins);
+  }
+
+  function groupOf(q) {
+    var list = (App.TOPICS && App.TOPICS[q.subject]) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === q.topic) return list[i].group || "other";
+    return "other";
+  }
+
+  // แบ่งจำนวน n ตามสัดส่วน ratios {key:0.4,...} ให้ผลรวมเท่ากับ n (largest remainder)
+  function apportion(n, ratios) {
+    var keys = Object.keys(ratios);
+    var sum = keys.reduce(function (s, k) { return s + ratios[k]; }, 0) || 1;
+    var raw = keys.map(function (k) { return { k: k, v: n * ratios[k] / sum }; });
+    var out = {}, used = 0;
+    raw.forEach(function (r) { out[r.k] = Math.floor(r.v); used += out[r.k]; });
+    raw.sort(function (a, b) { return (b.v % 1) - (a.v % 1); });
+    for (var i = 0; used < n; i = (i + 1) % raw.length) { out[raw[i].k]++; used++; }
+    return out;
+  }
+
+  /* เลือก n ข้อจาก pool: ให้น้ำหนักข้อสอบจริง และเลี่ยงข้อใน avoid ถ้าคลังพอ */
+  function pickWeighted(pool, n, rand, config, avoid) {
+    avoid = avoid || {};
+    var fresh = pool.filter(function (q) { return !avoid[q.id]; });
+    var stale = pool.filter(function (q) { return avoid[q.id]; });
+    var w = function (q) { return q.set_kind === "real_recall" ? ((config && config.realRecallWeight) || 3) : 1; };
+    var got = App.util.weightedSample(fresh, n, w, rand);
+    if (got.length < n) got = got.concat(App.util.weightedSample(stale, n - got.length, w, rand));
+    return got;
+  }
+
+  /* จัดลำดับ: ตามวิชาใน config แล้วให้ข้อที่ใช้บทความเดียวกันอยู่ติดกัน */
+  function orderForExam(qs, config) {
+    var subjOrder = config.subjects.map(function (s) { return s.id; });
+    var out = [];
+    subjOrder.forEach(function (sid) {
+      var list = qs.filter(function (q) { return q.subject === sid; });
+      var groups = [], idx = {};
+      list.forEach(function (q) {
+        var key = q.passage_id ? q.set_id + "::" + q.passage_id : q.id;
+        if (idx[key] === undefined) { idx[key] = groups.length; groups.push([]); }
+        groups[idx[key]].push(q);
+      });
+      groups.forEach(function (g) {
+        g.sort(function (a, b) { return a.no - b.no; });
+        out.push.apply(out, g);
+      });
+    });
+    return out;
+  }
+
+  /* สุ่มชุดสอบเสมือนจริง
+     opts: {origins, recentIds:{qid:true}, seed}
+     คืน {questions, shortfalls:[{subject, have, need}]} */
+  function pickMock(allQuestions, config, opts) {
+    opts = opts || {};
+    var rand = App.util.rng(opts.seed);
+    var picked = [], shortfalls = [];
+    config.subjects.forEach(function (s) {
+      var pool = allQuestions.filter(function (q) { return q.subject === s.id && isMockEligible(q, opts.origins, config); });
+      var need = s.questions;
+      if (pool.length < need) shortfalls.push({ subject: s.id, have: pool.length, need: need });
+      var n = Math.min(need, pool.length);
+      var chosen;
+      if (s.id === "analytical" && config.analyticalGroups) {
+        var target = apportion(n, config.analyticalGroups);
+        chosen = [];
+        Object.keys(target).forEach(function (g) {
+          var gp = pool.filter(function (q) { return groupOf(q) === g; });
+          chosen = chosen.concat(pickWeighted(gp, target[g], rand, config, opts.recentIds));
+        });
+        // กลุ่มไหนไม่พอ เติมจากที่เหลือ
+        if (chosen.length < n) {
+          var have = {};
+          chosen.forEach(function (q) { have[q.id] = true; });
+          var rest = pool.filter(function (q) { return !have[q.id]; });
+          chosen = chosen.concat(pickWeighted(rest, n - chosen.length, rand, config, opts.recentIds));
+        }
+      } else {
+        chosen = pickWeighted(pool, n, rand, config, opts.recentIds);
+      }
+      picked = picked.concat(chosen);
+    });
+    return { questions: orderForExam(picked, config), shortfalls: shortfalls };
+  }
+
+  /* กรองข้อสำหรับโหมดฝึก
+     f: {subject, topics:[...], source:"real"|"bank"|"all", origins, onlyUnseen, onlyWrong} */
+  function filterPractice(allQuestions, f, qstats) {
+    f = f || {};
+    qstats = qstats || {};
+    return allQuestions.filter(function (q) {
+      if (!hasAnswer(q)) return false;
+      if (f.subject && q.subject !== f.subject) return false;
+      if (f.topics && f.topics.length && f.topics.indexOf(q.topic) < 0) return false;
+      if (f.source === "real" && q.set_kind !== "real_recall") return false;
+      if (f.source === "bank" && q.set_kind === "real_recall") return false;
+      if (f.origins && !originAllowed(q, f.origins)) return false;
+      var st = qstats[q.id];
+      if (f.onlyUnseen && st && st.seen > 0) return false;
+      if (f.onlyWrong && !(st && st.wrong > 0 && st.streak < 2)) return false;
+      return true;
+    });
+  }
+
+  function pickPractice(allQuestions, f, n, qstats, seed) {
+    var pool = filterPractice(allQuestions, f, qstats);
+    var rand = App.util.rng(seed);
+    return App.util.shuffle(pool, rand).slice(0, Math.max(0, n));
+  }
+
+  return {
+    DEFAULT_ORIGINS: DEFAULT_ORIGINS, originAllowed: originAllowed, isMockEligible: isMockEligible,
+    groupOf: groupOf, apportion: apportion, orderForExam: orderForExam, pickMock: pickMock,
+    filterPractice: filterPractice, pickPractice: pickPractice
+  };
+})();

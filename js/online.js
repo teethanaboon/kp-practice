@@ -1,0 +1,412 @@
+/* โหมดออนไลน์ (ใช้เฉพาะเวอร์ชันเว็บใน web/ — แอปออฟไลน์ app/index.html ไม่โหลดไฟล์นี้)
+   - ล็อกอินด้วยอีเมล + รหัสผ่าน (Supabase Auth) เข้าได้เฉพาะอีเมลในตาราง allowed_emails
+   - คลังข้อสอบและรูปอยู่ใน Storage bucket ส่วนตัว "content" (bank.json, version.json, img/*)
+   - ประวัติการฝึกซิงก์กับตาราง user_data (รวมแบบไม่ลบของเดิม ด้วย Store.mergeImport)
+   - #/upload = หน้าอัปโหลดคลัง (เฉพาะอีเมลที่เป็น admin) */
+window.App = window.App || {};
+
+App.Online = (function () {
+  var BASE = "https://cvwlxqenudromvsfydge.supabase.co";
+  var KEY = "sb_publishable_upkaeTiXdjtuF8X25jkt8A_piwnZvYf"; // คีย์สาธารณะ (publishable) ใส่ในหน้าเว็บได้
+  var P = "ocsc-mock:v1:";
+  var AUTH_KEY = P + "auth", VER_KEY = P + "bankVersion";
+  var CACHE = "ocsc-online-v1";
+  var session = null, refreshing = null, bankVersion = null;
+  var imgMemo = {};
+  var api = { active: false };
+
+  function el() { return App.util.el.apply(null, arguments); }
+  function view() { return document.getElementById("view"); }
+  function show(node) { var v = view(); v.textContent = ""; v.appendChild(node); }
+  function status(msg) { show(el("div", { class: "card" }, el("p", null, msg))); }
+
+  /* ---------- session ---------- */
+  function loadSession() {
+    try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) { return null; }
+  }
+  function setSession(j) {
+    if (!j) { session = null; localStorage.removeItem(AUTH_KEY); return; }
+    var user = j.user || {};
+    session = {
+      access_token: j.access_token,
+      refresh_token: j.refresh_token,
+      expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (Number(j.expires_in) || 3600),
+      user_id: user.id || (session && session.user_id),
+      email: user.email || (session && session.email)
+    };
+    localStorage.setItem(AUTH_KEY, JSON.stringify(session));
+  }
+
+  function AuthError(msg) { var e = new Error(msg); e.auth = true; return e; }
+
+  async function authPost(path, body, bearer) {
+    var h = { apikey: KEY, "Content-Type": "application/json" };
+    if (bearer) h.Authorization = "Bearer " + bearer;
+    var r = await fetch(BASE + "/auth/v1/" + path, { method: "POST", headers: h, body: JSON.stringify(body || {}) });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw AuthError(thaiAuthError(j.error_code || j.code, j.msg || j.error_description || j.message || ("HTTP " + r.status)));
+    return j;
+  }
+
+  function thaiAuthError(code, msg) {
+    var map = {
+      invalid_credentials: "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+      email_not_confirmed: "ยังไม่ได้ยืนยันอีเมล — เปิดอีเมลจาก Supabase แล้วกดลิงก์ยืนยันก่อน",
+      user_already_exists: "อีเมลนี้สมัครไว้แล้ว ให้กด เข้าสู่ระบบ",
+      weak_password: "รหัสผ่านสั้นหรือง่ายเกินไป (อย่างน้อย 6 ตัว)",
+      over_email_send_rate_limit: "ส่งอีเมลถี่เกินไป รอสักครู่แล้วลองใหม่",
+      refresh_token_not_found: "หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่",
+      refresh_token_already_used: "หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่"
+    };
+    return map[code] || msg;
+  }
+
+  async function token() {
+    if (!session) throw AuthError("ยังไม่ได้เข้าสู่ระบบ");
+    if (session.expires_at - 60 > Date.now() / 1000) return session.access_token;
+    if (!refreshing) {
+      refreshing = authPost("token?grant_type=refresh_token", { refresh_token: session.refresh_token })
+        .then(function (j) { setSession(j); })
+        .finally(function () { refreshing = null; });
+    }
+    await refreshing;
+    return session.access_token;
+  }
+
+  async function call(path, opts) {
+    opts = opts || {};
+    var t = await token();
+    opts.headers = Object.assign({ apikey: KEY, Authorization: "Bearer " + t }, opts.headers || {});
+    var r = await fetch(BASE + path, opts);
+    if (r.status === 401) throw AuthError("หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่");
+    return r;
+  }
+
+  function selfUrl() { return location.origin + location.pathname; }
+
+  /* ลิงก์จากอีเมล (ยืนยันสมัคร/ตั้งรหัสใหม่) กลับมาพร้อม #access_token=... */
+  function takeHashTokens() {
+    var h = location.hash || "";
+    if (h.indexOf("access_token=") < 0 && h.indexOf("error=") < 0) return null;
+    var q = {};
+    h.replace(/^#\/?/, "").split("&").forEach(function (kv) {
+      var i = kv.indexOf("="); if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, " "));
+    });
+    history.replaceState(null, "", location.pathname + location.search + "#/");
+    if (q.error) return { error: q.error_description || q.error };
+    setSession({ access_token: q.access_token, refresh_token: q.refresh_token, expires_at: Number(q.expires_at) || 0, expires_in: q.expires_in });
+    return { type: q.type };
+  }
+
+  async function fetchUser() {
+    var r = await call("/auth/v1/user");
+    if (!r.ok) throw AuthError("เข้าสู่ระบบไม่สำเร็จ");
+    var u = await r.json();
+    session.user_id = u.id; session.email = u.email;
+    localStorage.setItem(AUTH_KEY, JSON.stringify(session));
+  }
+
+  /* ---------- หน้าเข้าสู่ระบบ ---------- */
+  function loginView(msg, kind) {
+    var email = el("input", { type: "email", autocomplete: "username", placeholder: "อีเมล", class: "online-input" });
+    var pass = el("input", { type: "password", autocomplete: "current-password", placeholder: "รหัสผ่าน (อย่างน้อย 6 ตัว)", class: "online-input" });
+    var out = el("div", null, msg ? el("div", { class: "notice " + (kind || "bad") }, msg) : null);
+    function say(t, k) { out.textContent = ""; out.appendChild(el("div", { class: "notice " + (k || "bad") }, t)); }
+    async function doLogin(e) {
+      if (e) e.preventDefault();
+      try {
+        say("กำลังเข้าสู่ระบบ...", "warn");
+        setSession(await authPost("token?grant_type=password", { email: email.value.trim(), password: pass.value }));
+        boot();
+      } catch (err) { say(err.message); }
+    }
+    async function doSignup() {
+      if (!email.value.trim() || pass.value.length < 6) { say("กรอกอีเมล และรหัสผ่านอย่างน้อย 6 ตัว"); return; }
+      try {
+        var j = await authPost("signup?redirect_to=" + encodeURIComponent(selfUrl()), { email: email.value.trim(), password: pass.value });
+        if (j.access_token) { setSession(j); boot(); return; }
+        say("สมัครแล้ว — เปิดอีเมลจาก Supabase แล้วกดลิงก์ยืนยัน จากนั้นกลับมาหน้านี้กด เข้าสู่ระบบ", "ok");
+      } catch (err) { say(err.message); }
+    }
+    async function doForgot() {
+      if (!email.value.trim()) { say("กรอกอีเมลก่อน แล้วกด ลืมรหัสผ่าน อีกครั้ง"); return; }
+      try {
+        await authPost("recover?redirect_to=" + encodeURIComponent(selfUrl()), { email: email.value.trim() });
+        say("ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว", "ok");
+      } catch (err) { say(err.message); }
+    }
+    show(el("div", { class: "card online-login" },
+      el("h1", null, "เข้าสู่ระบบ"),
+      el("p", { class: "muted" }, "แอปนี้ใช้ส่วนตัว เข้าได้เฉพาะอีเมลที่ได้รับอนุญาต ประวัติการฝึกจะซิงก์ทุกเครื่องที่เข้าด้วยอีเมลเดียวกัน"),
+      el("form", { onsubmit: doLogin },
+        el("p", null, email), el("p", null, pass),
+        el("div", { class: "btn-row" },
+          el("button", { class: "btn primary", type: "submit" }, "เข้าสู่ระบบ"),
+          el("button", { class: "btn", type: "button", onclick: doSignup }, "สมัคร (ครั้งแรก)"),
+          el("span", { class: "spacer" }),
+          el("button", { class: "btn ghost small", type: "button", onclick: doForgot }, "ลืมรหัสผ่าน"))),
+      out));
+  }
+
+  function newPasswordView() {
+    var pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)", class: "online-input" });
+    var out = el("div");
+    show(el("div", { class: "card online-login" },
+      el("h1", null, "ตั้งรหัสผ่านใหม่"),
+      el("form", {
+        onsubmit: async function (e) {
+          e.preventDefault();
+          try {
+            var r = await call("/auth/v1/user", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass.value }) });
+            if (!r.ok) { var j = await r.json().catch(function () { return {}; }); throw new Error(thaiAuthError(j.error_code, j.msg || "ตั้งรหัสไม่สำเร็จ")); }
+            boot();
+          } catch (err) { out.textContent = ""; out.appendChild(el("div", { class: "notice bad" }, err.message)); }
+        }
+      }, el("p", null, pass), el("button", { class: "btn primary", type: "submit" }, "บันทึก")),
+      out));
+  }
+
+  async function logout(skipPush) {
+    if (!skipPush && api.active) { try { await push(true); } catch (e) { /* ข้าม */ } }
+    try { if (session) await authPost("logout", {}, session.access_token); } catch (e) { /* ข้าม */ }
+    setSession(null);
+    // ล้างข้อมูลในเครื่องนี้ (ข้อมูลอยู่บนคลาวด์แล้ว) — เผื่อใช้คอมส่วนกลาง
+    Object.keys(localStorage).forEach(function (k) { if (k.indexOf(P) === 0) localStorage.removeItem(k); });
+    if (window.caches) await caches.delete(CACHE);
+    location.hash = "#/";
+    location.reload();
+  }
+
+  /* ---------- สิทธิ์ ---------- */
+  async function allowRow() {
+    var r = await call("/rest/v1/allowed_emails?select=email,is_admin");
+    if (!r.ok) throw new Error("ตรวจสิทธิ์ไม่สำเร็จ (HTTP " + r.status + ")");
+    var rows = await r.json();
+    return rows[0] || null;
+  }
+
+  function notAllowedView() {
+    show(el("div", { class: "card" },
+      el("h1", null, "ยังไม่ได้รับอนุญาต"),
+      el("p", null, "อีเมล " + (session.email || "") + " ยังไม่อยู่ในรายชื่อที่เข้าแอปได้"),
+      el("div", { class: "btn-row" }, el("button", { class: "btn", onclick: function () { logout(true); } }, "ออกจากระบบ"))));
+  }
+
+  /* ---------- คลังข้อสอบ ---------- */
+  async function openCache() { try { return window.caches ? await caches.open(CACHE) : null; } catch (e) { return null; } }
+
+  async function loadBank() {
+    var cache = await openCache(), ver = null;
+    var r = await call("/storage/v1/object/authenticated/content/version.json", { cache: "no-store" });
+    if (r.ok) ver = await r.json();
+    else throw new Error("ยังไม่มีคลังข้อสอบบนเซิร์ฟเวอร์ — ให้ผู้ดูแลอัปโหลดที่หน้า #/upload ก่อน");
+    bankVersion = ver.hash;
+    if (cache && localStorage.getItem(VER_KEY) === ver.hash) {
+      var hit = await cache.match("bank.json");
+      if (hit) return hit.json();
+    }
+    status("กำลังดาวน์โหลดคลังข้อสอบ " + (ver.questionCount || "") + " ข้อ (ครั้งแรกหรือมีอัปเดต)...");
+    var b = await call("/storage/v1/object/authenticated/content/bank.json", { cache: "no-store" });
+    if (!b.ok) throw new Error("โหลดคลังข้อสอบไม่สำเร็จ (HTTP " + b.status + ")");
+    var text = await b.text();
+    if (cache) {
+      await cache.put("bank.json", new Response(text, { headers: { "Content-Type": "application/json" } }));
+      localStorage.setItem(VER_KEY, ver.hash);
+    }
+    return JSON.parse(text);
+  }
+
+  async function cachedBank() {
+    var cache = await openCache();
+    if (!cache) return null;
+    var hit = await cache.match("bank.json");
+    if (!hit) return null;
+    bankVersion = localStorage.getItem(VER_KEY);
+    return hit.json();
+  }
+
+  /* รูปประกอบ: โหลดจาก bucket ส่วนตัวแล้วเก็บแคชในเครื่อง คืน Promise<objectURL> */
+  function imageUrl(src) {
+    if (!imgMemo[src]) {
+      imgMemo[src] = (async function () {
+        var name = src.replace(/^data\//, "");
+        var key = name + "?v=" + (bankVersion || "0");
+        var cache = await openCache();
+        var resp = cache ? await cache.match(key) : null;
+        if (!resp) {
+          resp = await call("/storage/v1/object/authenticated/content/" + encodeURI(name));
+          if (!resp.ok) throw new Error("โหลดรูปไม่ได้");
+          if (cache) await cache.put(key, resp.clone());
+        }
+        return URL.createObjectURL(await resp.blob());
+      })();
+      imgMemo[src].catch(function () { delete imgMemo[src]; });
+    }
+    return imgMemo[src];
+  }
+
+  /* ---------- ซิงก์ประวัติ ---------- */
+  var pushTimer = null, pushing = false, suppress = false, syncLabel = null, lastState = "";
+  function syncState(t) { lastState = t; if (syncLabel) syncLabel.textContent = t; }
+
+  async function pullInto(store) {
+    var r = await call("/rest/v1/user_data?select=data", { cache: "no-store" });
+    if (!r.ok) throw new Error("ดึงประวัติไม่สำเร็จ (HTTP " + r.status + ")");
+    var rows = await r.json();
+    if (rows.length && rows[0].data) {
+      suppress = true;
+      try { store.mergeImport(rows[0].data); } finally { suppress = false; }
+      return true;
+    }
+    return false;
+  }
+
+  function schedulePush(delay) {
+    if (suppress || !api.active) return;
+    syncState("รอซิงก์…");
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(function () { push(false).catch(function () { /* จัดการใน push */ }); }, delay || 4000);
+  }
+
+  async function push(final) {
+    if (pushing) { if (!final) schedulePush(2000); return; }
+    pushing = true;
+    clearTimeout(pushTimer);
+    try {
+      syncState("กำลังซิงก์…");
+      await pullInto(App.ctx.store); // รวมของที่เครื่องอื่นส่งขึ้นมาก่อน แล้วค่อยส่งของรวม
+      var body = { user_id: session.user_id, data: App.ctx.store.exportAll(), updated_at: new Date().toISOString() };
+      var r = await call("/rest/v1/user_data?on_conflict=user_id", {
+        method: "POST", keepalive: !!final,
+        headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(body)
+      });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      syncState("ซิงก์แล้ว " + new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }));
+    } catch (e) {
+      syncState("ซิงก์ไม่สำเร็จ จะลองใหม่");
+      if (!final) { pushing = false; schedulePush(30000); return; }
+      throw e;
+    } finally {
+      pushing = false;
+    }
+  }
+
+  function syncingStorage() {
+    var ls = window.localStorage;
+    return {
+      getItem: function (k) { return ls.getItem(k); },
+      setItem: function (k, v) { ls.setItem(k, v); schedulePush(); },
+      removeItem: function (k) { ls.removeItem(k); schedulePush(); }
+    };
+  }
+
+  function addNavExtras() {
+    var nav = document.querySelector(".nav");
+    if (!nav || nav.querySelector(".online-extra")) return;
+    syncLabel = el("span", { class: "online-extra online-sync", title: session.email || "" }, lastState || "ซิงก์แล้ว");
+    nav.appendChild(syncLabel);
+    nav.appendChild(el("a", {
+      class: "online-extra", href: "#/",
+      onclick: function (e) { e.preventDefault(); if (confirm("ออกจากระบบ และล้างข้อมูลในเครื่องนี้? (ประวัติถูกเก็บบนคลาวด์แล้ว)")) logout(false); }
+    }, "ออกจากระบบ"));
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden" && pushTimer) push(true).catch(function () { /* ข้าม */ });
+    });
+  }
+
+  /* ---------- หน้าอัปโหลดคลัง (admin) ---------- */
+  function uploadView() {
+    var input = el("input", { type: "file", multiple: true });
+    input.setAttribute("webkitdirectory", "");
+    var log = el("pre", { class: "online-log" });
+    var btn = el("button", { class: "btn primary", onclick: run }, "อัปโหลด");
+    function line(t) { log.textContent += t + "\n"; }
+    async function put(path, file) {
+      var type = file.type || (path.slice(-5) === ".json" ? "application/json" : "application/octet-stream");
+      var r = await call("/storage/v1/object/content/" + encodeURI(path), {
+        method: "POST", headers: { "x-upsert": "true", "Content-Type": type, "cache-control": "max-age=60" }, body: file
+      });
+      if (!r.ok) { var t = await r.text(); throw new Error(path + ": HTTP " + r.status + " " + t); }
+    }
+    async function run() {
+      var files = Array.prototype.slice.call(input.files || []);
+      var byName = {}, imgs = [];
+      files.forEach(function (f) {
+        var rel = f.webkitRelativePath || f.name;
+        if (/\/img\/[^/]+$/.test(rel)) imgs.push(f); else byName[f.name] = f;
+      });
+      if (!byName["bank.json"] || !byName["version.json"]) { line("ไม่พบ bank.json / version.json — เลือกโฟลเดอร์ data\\online_upload"); return; }
+      btn.disabled = true;
+      try {
+        for (var i = 0; i < imgs.length; i++) {
+          await put("img/" + imgs[i].name, imgs[i]);
+          if (i % 20 === 0 || i === imgs.length - 1) line("รูป " + (i + 1) + "/" + imgs.length);
+        }
+        line("กำลังอัปโหลด bank.json ...");
+        await put("bank.json", byName["bank.json"]);
+        await put("version.json", byName["version.json"]); // อัปโหลดท้ายสุด เครื่องอื่นจะเห็นเวอร์ชันใหม่เมื่อทุกไฟล์พร้อม
+        line("เสร็จแล้ว ✔ เปิดหน้าแรกแล้วคลังจะอัปเดตอัตโนมัติ");
+      } catch (e) { line("ผิดพลาด: " + e.message); }
+      btn.disabled = false;
+    }
+    show(el("div", { class: "card" },
+      el("h1", null, "อัปโหลดคลังข้อสอบ"),
+      el("p", null, "เลือกโฟลเดอร์ ", el("b", null, "data\\online_upload"), " ในโฟลเดอร์โปรเจกต์ (สร้างโดย python tools/build_web.py) แล้วกด อัปโหลด"),
+      el("p", null, input),
+      el("div", { class: "btn-row" }, btn, el("a", { class: "btn ghost", href: "#/", onclick: function () { setTimeout(boot, 0); } }, "กลับหน้าแรก")),
+      log));
+  }
+
+  /* ---------- เริ่มแอป ---------- */
+  async function boot() {
+    var fromLink = takeHashTokens();
+    session = session || loadSession();
+    if (fromLink && fromLink.error) { loginView("ลิงก์จากอีเมลใช้ไม่ได้หรือหมดอายุ: " + fromLink.error); return; }
+    if (!session) { loginView(); return; }
+    try {
+      if (!session.user_id || fromLink) await fetchUser();
+      if (fromLink && fromLink.type === "recovery") { newPasswordView(); return; }
+      status("กำลังตรวจสิทธิ์...");
+      var row = await allowRow();
+      if (!row) { notAllowedView(); return; }
+      if ((location.hash || "").indexOf("#/upload") === 0) {
+        if (row.is_admin) uploadView();
+        else show(el("div", { class: "notice bad" }, "เฉพาะผู้ดูแลเท่านั้น"));
+        return;
+      }
+      var data = await loadBank();
+      await start(data, true);
+    } catch (e) {
+      if (e.auth) { setSession(null); loginView(e.message); return; }
+      // เน็ตหลุด: ใช้คลังที่แคชไว้ในเครื่อง (ซิงก์ทีหลัง)
+      var cached = await cachedBank().catch(function () { return null; });
+      if (cached && e instanceof TypeError) { await start(cached, false); syncState("ออฟไลน์ (ยังไม่ซิงก์)"); return; }
+      show(el("div", { class: "card" },
+        el("div", { class: "notice bad" }, "เปิดแอปไม่สำเร็จ: " + e.message),
+        el("div", { class: "btn-row" },
+          el("button", { class: "btn primary", onclick: function () { boot(); } }, "ลองใหม่"),
+          el("button", { class: "btn", onclick: function () { logout(true); } }, "ออกจากระบบ"))));
+    }
+  }
+
+  async function start(data, online) {
+    window.QUESTION_BANK = data.sets;
+    window.QUESTION_BANK_META = data.meta;
+    if (online) {
+      status("กำลังซิงก์ประวัติ...");
+      try { await pullInto(App.Store.create(window.localStorage)); syncState("ซิงก์แล้ว"); }
+      catch (e) { syncState("ซิงก์ไม่สำเร็จ จะลองใหม่"); }
+    }
+    App.storageOverride = syncingStorage();
+    api.active = true;
+    App.start();
+    addNavExtras();
+    if (online) schedulePush(1500); // ส่งของรวมขึ้นคลาวด์ (กรณีเครื่องนี้มีประวัติเก่า)
+  }
+
+  api.boot = boot;
+  api.imageUrl = imageUrl;
+  api.logout = logout;
+  return api;
+})();

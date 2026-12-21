@@ -1,0 +1,171 @@
+/* หน้าผลและทบทวนเฉลย #/review/<attemptId> (SPEC 3.5) */
+App.views.review = function (root, attemptId) {
+  var el = App.util.el, ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
+  var a = store.findAttempt(attemptId);
+  ui.setTitle("ทบทวนเฉลย");
+  if (!a) {
+    root.appendChild(el("div", { class: "empty" }, "ไม่พบผลการทำชุดนี้ ", el("a", { href: "#/" }, "กลับหน้าแรก")));
+    return;
+  }
+  var qs = (a.questionIds || []).map(bank.get).filter(Boolean);
+  var answers = a.answers || {};
+  var t = App.Scoring.tally(qs, answers);
+
+  App.state = App.state || {};
+  if (!App.state.review || App.state.review.id !== a.id) App.state.review = { id: a.id, filter: "all" };
+  var st = App.state.review;
+
+  var titles = { practice: "ผลการฝึก", mock: "ผลสอบเสมือนจริง", round: "ผลข้อสอบจริงรายรอบ" };
+  root.appendChild(el("h1", null, titles[a.mode] || "ผลการทำข้อสอบ"));
+  root.appendChild(el("p", { class: "muted small" }, App.util.thaiDateTime(a.finishedAt) +
+    " · ใช้เวลา " + App.util.formatDuration(a.durationSec) +
+    (a.timeLimitMin ? " จาก " + App.util.formatDuration(a.timeLimitMin * 60) : "") +
+    (a.mode === "round" && a.setId && bank.set(a.setId) ? " · " + bank.set(a.setId).title : "")));
+  if (a.timeUp) root.appendChild(el("div", { class: "notice warn" }, "หมดเวลา ระบบส่งคำตอบให้อัตโนมัติ"));
+  if (a.mode === "mock") root.appendChild(mockScoreCard(a, qs));
+  if (a.mode === "round") root.appendChild(roundScoreCard(t));
+
+  // สรุป
+  var answered = t.correct + t.wrong;
+  var avgSec = answered ? a.durationSec / answered : 0;
+  var target = App.CONFIG.targetSecPerQuestion;
+  root.appendChild(el("div", { class: "card" },
+    el("div", { class: "grid cols-4 stats" },
+      stat(t.correct + "/" + t.total, "ตอบถูก"),
+      stat(App.util.pct(t.correct, t.total) + "%", "ความแม่นยำ"),
+      stat(String(t.unanswered), "ไม่ได้ตอบ"),
+      stat(answered ? App.util.formatDuration(avgSec) : "–", "เวลาเฉลี่ย/ข้อ")),
+    answered ? el("p", { class: "small " + (avgSec > target ? "" : "muted"), style: "text-align:center;margin-top:10px" },
+      "เป้าหมายในห้องสอบ ≈ " + App.util.formatDuration(target) + " นาที/ข้อ (3 ชม. 100 ข้อ) · " +
+      (avgSec > target ? "ช้ากว่าเป้า ลองฝึกจับเวลาเพิ่ม" : "อยู่ในเป้า")) : null,
+    t.noAnswerKey ? el("p", { class: "small muted" }, "มี " + t.noAnswerKey + " ข้อที่ไม่มีเฉลย ไม่นับคะแนน") : null));
+
+  var topicKeys = Object.keys(t.byTopic);
+  if (topicKeys.length > 1) {
+    root.appendChild(el("h2", null, "ความแม่นยำรายหัวข้อ"));
+    root.appendChild(el("div", { class: "card" }, topicKeys
+      .map(function (k) { return { k: k, b: t.byTopic[k] }; })
+      .sort(function (x, y) { return x.b.correct / x.b.total - y.b.correct / y.b.total; })
+      .map(function (x) {
+        var p = x.k.split("/");
+        return ui.accBar(ui.topicName(p[0], p[1]), x.b.correct, x.b.total);
+      })));
+  }
+
+  var claudeCount = qs.filter(function (q) { return q.answer_origin === "claude"; }).length;
+  if (claudeCount) root.appendChild(el("div", { class: "notice warn" },
+    "ชุดนี้มี " + claudeCount + " ข้อที่ใช้เฉลยที่ Claude คิดเอง (ยังไม่ยืนยัน)"));
+
+  var weak = App.Scoring.weakestTopics(t, 3, a.mode === "practice" ? 1 : 2).filter(function (w) { return w.acc < 1; });
+  if (a.mode !== "practice" && weak.length) {
+    root.appendChild(el("div", { class: "card tight" },
+      el("strong", null, "หัวข้อที่อ่อนที่สุดในชุดนี้: "),
+      weak.map(function (w, i) {
+        var p = w.key.split("/");
+        return (i ? " · " : "") + ui.topicName(p[0], p[1]) + " " + w.correct + "/" + w.total;
+      }).join(""),
+      el("div", { class: "btn-row", style: "margin-bottom:0" }, el("button", { class: "btn", type: "button", onclick: function () {
+        var p = weak[0].key.split("/");
+        App.state.practiceForm = null;
+        App.state.weakTopics = { subject: p[0], topics: weak.filter(function (w) { return w.key.split("/")[0] === p[0]; }).map(function (w) { return w.key.split("/")[1]; }) };
+        location.hash = "#/practice";
+      } }, "ฝึกหัวข้อที่อ่อน"))));
+  }
+
+  root.appendChild(el("div", { class: "btn-row" },
+    a.mode === "mock" ? el("a", { class: "btn primary", href: "#/exam" }, "สอบชุดใหม่") : null,
+    a.mode === "round" ? el("a", { class: "btn primary", href: "#/rounds" }, "เลือกรอบอื่น") : null,
+    el("a", { class: "btn" + (a.mode === "practice" ? " primary" : ""), href: "#/practice" }, "ฝึกชุดใหม่"),
+    a.mode !== "practice" ? el("a", { class: "btn", href: "#/history" }, "ประวัติคะแนน") : null,
+    el("a", { class: "btn", href: "#/" }, "หน้าแรก")));
+
+  // ตัวกรอง
+  root.appendChild(el("h2", null, "เฉลยรายข้อ"));
+  function status(q) {
+    if (q.answer === null || q.answer === undefined) return "nokey";
+    var x = answers[q.id];
+    return x === undefined || x === null ? "unanswered" : (x === q.answer ? "correct" : "wrong");
+  }
+  var filters = [
+    ["all", "ทั้งหมด", qs.length],
+    ["wrong", "ผิด", qs.filter(function (q) { return status(q) === "wrong"; }).length],
+    ["unanswered", "ไม่ได้ตอบ", qs.filter(function (q) { return status(q) === "unanswered"; }).length]
+  ];
+  var flaggedSet = {};
+  (a.flagged || []).forEach(function (id) { flaggedSet[id] = true; });
+  if ((a.flagged || []).length) filters.push(["flagged", "ทำเครื่องหมาย", qs.filter(function (q) { return flaggedSet[q.id]; }).length]);
+  App.CONFIG.subjects.forEach(function (s) {
+    var n = qs.filter(function (q) { return q.subject === s.id; }).length;
+    if (n && n < qs.length) filters.push(["subj:" + s.id, s.short, n]);
+  });
+  root.appendChild(el("div", { class: "tabs", role: "tablist" }, filters.map(function (f) {
+    return el("button", {
+      type: "button", class: st.filter === f[0] ? "active" : "", role: "tab", "aria-selected": st.filter === f[0] ? "true" : "false",
+      onclick: function () { st.filter = f[0]; App.router.render(); }
+    }, f[1] + " (" + f[2] + ")");
+  })));
+
+  var shown = qs.map(function (q, i) { return { q: q, i: i }; }).filter(function (x) {
+    if (st.filter === "all") return true;
+    if (st.filter.indexOf("subj:") === 0) return x.q.subject === st.filter.slice(5);
+    if (st.filter === "flagged") return !!flaggedSet[x.q.id];
+    return status(x.q) === st.filter;
+  });
+  if (!shown.length) root.appendChild(el("div", { class: "empty" }, "ไม่มีข้อในกลุ่มนี้"));
+  shown.forEach(function (x) {
+    var q = x.q, sta = status(q), mine = answers[q.id];
+    var verdict = sta === "correct" ? el("span", { class: "badge ok" }, "✓ ตอบถูก")
+      : sta === "wrong" ? el("span", { class: "badge bad" }, "✗ ตอบผิด (ตอบข้อ " + mine + ")")
+      : sta === "unanswered" ? el("span", { class: "badge warn" }, "ไม่ได้ตอบ")
+      : el("span", { class: "badge" }, "ไม่มีเฉลย");
+    root.appendChild(el("div", { class: "card" },
+      el("div", { style: "float:right" }, verdict),
+      ui.questionBody(q, "ข้อ " + (x.i + 1)),
+      ui.choiceList(q, { selected: mine, reveal: true }),
+      ui.answerDetails(q)));
+  });
+
+  function stat(n, label) {
+    return el("div", { class: "stat" }, el("div", { class: "num" }, n), el("div", { class: "lbl" }, label));
+  }
+
+  // คะแนนสอบเสมือนจริง: รวม /200 แยก 3 วิชา พร้อมเกณฑ์ผ่านตามวุฒิ (คิดใหม่จากคำตอบ เผื่อคลังเปลี่ยน)
+  function mockScoreCard(a, qs) {
+    var m = App.Scoring.scoreMock(qs, a.answers || {}, a.level || "bachelor", App.CONFIG);
+    var fmt = App.util.fmtNum;
+    var level = App.CONFIG.levels.filter(function (l) { return l.id === a.level; })[0];
+    var box = el("div", { class: "card" },
+      el("div", { class: "result-head" },
+        el("div", null, el("div", { class: "big-score" }, fmt(m.total), el("small", null, " / " + m.full)), el("div", { class: "muted small" }, "คะแนนรวม")),
+        el("div", { class: "verdict-big " + (m.pass ? "ok" : "bad") }, m.pass ? "ผ่าน" : "ไม่ผ่าน",
+          el("div", { class: "small muted", style: "font-weight:400" }, "เกณฑ์วุฒิ" + (level ? level.name : "") + " · ต้องผ่านทุกวิชา"))),
+      el("div", { class: "table-wrap" }, el("table", null,
+        el("thead", null, el("tr", null, el("th", null, "วิชา"), el("th", { class: "num" }, "ถูก"), el("th", { class: "num" }, "คะแนน"),
+          el("th", { class: "num" }, "เกณฑ์ผ่าน"), el("th", null, "ผล"))),
+        el("tbody", null, App.CONFIG.subjects.map(function (s) {
+          var r = m.subjects[s.id];
+          return el("tr", null,
+            el("td", null, s.name, r.total && r.total !== r.expected ? el("div", { class: "small muted" }, "ชุดนี้มี " + r.total + " ข้อ (ข้อละ " + fmt(r.perQuestion) + " คะแนน)") : null),
+            el("td", { class: "num" }, r.correct + "/" + r.total),
+            el("td", { class: "num" }, fmt(r.score) + "/" + r.full),
+            el("td", { class: "num" }, fmt(r.passScore) + " (" + r.passPct + "%)"),
+            el("td", null, r.pass === null ? el("span", { class: "badge" }, "ไม่มีข้อ") :
+              el("span", { class: "badge " + (r.pass ? "ok" : "bad") }, r.pass ? "ผ่าน" : "ไม่ผ่าน")));
+        })))));
+    (a.shortfalls || []).forEach(function (sf) {
+      var s = App.CONFIG.subjects.filter(function (x) { return x.id === sf.subject; })[0];
+      if (s) box.appendChild(el("p", { class: "small muted" }, "คลัง" + s.short + "มีไม่ถึง " + sf.need + " ข้อ ชุดนี้มี " + sf.have + " ข้อ คิดคะแนนเทียบเป็นเต็ม " + s.fullScore));
+    });
+    return box;
+  }
+
+  // ข้อสอบรายรอบ: จำนวนถูกและร้อยละรายวิชา ไม่ตัดสินผ่าน/ไม่ผ่าน
+  function roundScoreCard(t) {
+    return el("div", { class: "card" },
+      el("p", { class: "small muted" }, "ข้อสอบชุดนี้เป็นข้อสอบที่ผู้สอบจำมา อาจคลาดเคลื่อน และไม่ครบ 100 ข้อ จึงไม่ตัดสินผ่าน/ไม่ผ่าน"),
+      App.CONFIG.subjects.map(function (s) {
+        var b = t.bySubject[s.id];
+        return b ? ui.accBar(s.name, b.correct, b.total) : null;
+      }));
+  }
+};
