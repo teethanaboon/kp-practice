@@ -275,6 +275,7 @@ App.Online = (function () {
     try {
       syncState("กำลังซิงก์…");
       await pullInto(App.ctx.store); // รวมของที่เครื่องอื่นส่งขึ้นมาก่อน แล้วค่อยส่งของรวม
+      await syncReports(App.ctx.store);
       var body = { user_id: session.user_id, data: App.ctx.store.exportAll(), updated_at: new Date().toISOString() };
       var r = await call("/rest/v1/user_data?on_conflict=user_id", {
         method: "POST", keepalive: !!final,
@@ -289,6 +290,59 @@ App.Online = (function () {
       throw e;
     } finally {
       pushing = false;
+    }
+  }
+
+  /* ---------- รายการแจ้งปัญหา (ตาราง reports) ---------- */
+  function reportRow(r) {
+    return { qid: r.qid, type: r.type, text: r.text || null, answer: r.answer || null,
+      stem: r.stem || null, choices: r.choices || null, at: r.at };
+  }
+  function markSent(store, r) {
+    suppress = true;
+    try {
+      store.update("reports", function (list) {
+        list.forEach(function (x) { if (x.qid === r.qid && x.at === r.at) x.sent = true; });
+        return list;
+      });
+    } finally { suppress = false; }
+  }
+  async function postReport(r) {
+    var res = await call("/rest/v1/reports?on_conflict=user_id,qid,at", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify(reportRow(r))
+    });
+    if (!res.ok) throw new Error("ส่งรายงานไม่สำเร็จ (HTTP " + res.status + ")");
+  }
+  function sendReport(r) {
+    postReport(r).then(function () { markSent(App.ctx.store, r); schedulePush(); },
+      function () { syncState("ส่งรายงานไม่สำเร็จ จะลองใหม่"); });
+  }
+  function deleteReport(r) {
+    call("/rest/v1/reports?qid=eq." + encodeURIComponent(r.qid) + "&at=eq." + r.at, { method: "DELETE" })
+      .catch(function () { /* ลองใหม่ไม่ได้ ก็ไม่เป็นไร: รอบซิงก์ถัดไปจะส่งของในเครื่องขึ้นไปแทน */ });
+  }
+  // ใช้รายการบนเซิร์ฟเวอร์เป็นหลัก (ลบที่เครื่องไหนก็หายทุกเครื่อง) + ส่งรายการที่ยังไม่ได้ส่ง
+  async function syncReports(store) {
+    var local = store.get("reports") || [];
+    for (var i = 0; i < local.length; i++) {
+      if (!local[i].sent) { await postReport(local[i]); local[i].sent = true; }
+    }
+    var res = await call("/rest/v1/reports?select=qid,type,text,answer,stem,choices,at&order=at", { cache: "no-store" });
+    if (!res.ok) throw new Error("ดึงรายงานไม่สำเร็จ (HTTP " + res.status + ")");
+    var rows = (await res.json()).map(function (x) {
+      var r = { qid: x.qid, type: x.type, text: x.text || "", at: Number(x.at), sent: true };
+      if (x.answer) r.answer = x.answer;
+      if (x.stem) r.stem = x.stem;
+      if (x.choices) r.choices = x.choices;
+      return r;
+    });
+    var before = JSON.stringify(store.get("reports") || []);
+    if (JSON.stringify(rows) !== before) {
+      suppress = true;
+      try { store.set("reports", rows); } finally { suppress = false; }
+      if (App.ctx && App.ctx.bank) App.Fixes.refresh();
     }
   }
 
@@ -398,7 +452,12 @@ App.Online = (function () {
     window.QUESTION_BANK_META = data.meta;
     if (online) {
       status("กำลังซิงก์ประวัติ...");
-      try { await pullInto(App.Store.create(window.localStorage)); syncState("ซิงก์แล้ว"); }
+      try {
+        var ls = App.Store.create(window.localStorage);
+        await pullInto(ls);
+        await syncReports(ls);
+        syncState("ซิงก์แล้ว");
+      }
       catch (e) { syncState("ซิงก์ไม่สำเร็จ จะลองใหม่"); }
     }
     App.storageOverride = syncingStorage();
@@ -409,6 +468,8 @@ App.Online = (function () {
   }
 
   api.boot = boot;
+  api.sendReport = sendReport;
+  api.deleteReport = deleteReport;
   api.imageUrl = imageUrl;
   api.logout = logout;
   return api;

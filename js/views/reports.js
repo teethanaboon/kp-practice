@@ -10,18 +10,22 @@ App.views.reports = function (root) {
   var verIds = Object.keys(verified).filter(function (k) { return verified[k]; });
 
   root.appendChild(el("h1", null, "รายการแจ้งปัญหา / ยืนยันเฉลย"));
+  var online = App.Online && App.Online.active;
   root.appendChild(el("div", { class: "card" },
     el("p", null, "ข้อที่กด \"แจ้งปัญหาข้อนี้\" หรือ \"ยืนยันเฉลยข้อนี้แล้ว\" ในหน้าเฉลยจะมารวมที่นี่"),
-    el("ol", { class: "small" },
-      el("li", null, "กด \"ส่งออก reports.json\" แล้วเก็บไฟล์ไว้ในโฟลเดอร์โปรเจกต์ (เช่น ", el("code", null, "data/review_queue/"), ")"),
-      el("li", null, "เปิด Claude Code แล้วพิมพ์ ", el("code", null, "/fix-reports data/review_queue/<ชื่อไฟล์>.json")),
-      el("li", null, "Claude จะตรวจกับต้นฉบับแล้วแก้คลัง ข้อที่ยืนยันแล้วจะติดป้าย \"Tee ตรวจแล้ว\" ถาวรในไฟล์คลัง")),
+    el("ul", { class: "small" },
+      el("li", null, "แอปแก้ให้อัตโนมัติทันที: แจ้ง \"เฉลยน่าจะผิด\" พร้อมเลือกเฉลยที่ถูก → เปลี่ยนเฉลย, แจ้ง \"พิมพ์ผิด\" พร้อมแก้ข้อความ → ใช้ข้อความใหม่, ปัญหาอื่น → ซ่อนข้อนั้นไว้ก่อน"),
+      el("li", null, "กด \"ลบ\" ที่รายการ = ยกเลิกการแก้ของรายการนั้น"),
+      online ? el("li", null, "เวอร์ชันออนไลน์: ส่งเข้าระบบให้ Claude ตรวจแก้ถาวรในคลังอัตโนมัติ (ไม่ต้องส่งออกไฟล์)")
+        : el("li", null, "แอปออฟไลน์: กด \"ส่งออก reports.json\" แล้วให้ Claude Code ใช้คำสั่ง /fix-reports แก้ถาวรในคลัง")),
     el("div", { class: "btn-row" },
       el("button", { class: "btn primary", type: "button", disabled: !reports.length && !verIds.length, onclick: doExport },
         "ส่งออก reports.json (" + reports.length + " แจ้งปัญหา · " + verIds.length + " ยืนยัน)"),
       reports.length ? el("button", { class: "btn danger", type: "button", onclick: function () {
         if (!window.confirm("ลบรายการแจ้งปัญหาทั้งหมด " + reports.length + " รายการ? (ควรส่งออกก่อน)")) return;
+        if (online && App.Online.deleteReport) reports.forEach(function (r) { App.Online.deleteReport(r); });
         store.set("reports", []);
+        App.Fixes.refresh();
         rerender();
       } }, "ล้างรายการแจ้งปัญหา") : null)));
 
@@ -34,13 +38,17 @@ App.views.reports = function (root) {
       return el("tr", null,
         el("td", null, el("div", null, q ? (q.set_title || q.set_id) + " ข้อ " + q.no : r.qid),
           el("div", { class: "small muted" }, q ? snippet(q.stem) : "ไม่พบข้อนี้ในคลังปัจจุบัน")),
-        el("td", null, ui.reportTypeName(r.type)),
+        el("td", null, ui.reportTypeName(r.type),
+          el("div", { class: "small" }, App.Fixes.hides(r) ? el("span", { class: "badge warn" }, "ซ่อนไว้ก่อน")
+            : el("span", { class: "badge ok" }, r.answer ? "แก้เฉลยเป็นข้อ " + r.answer : "แก้ข้อความแล้ว"))),
         el("td", null, r.text || el("span", { class: "muted" }, "-")),
         el("td", { class: "nowrap small" }, App.util.thaiDateTime(r.at)),
         el("td", null, el("button", { class: "btn small danger", type: "button", onclick: function () {
           store.update("reports", function (list) {
             return list.filter(function (x) { return !(x.qid === r.qid && x.at === r.at); });
           });
+          if (online && App.Online.deleteReport) App.Online.deleteReport(r);
+          App.Fixes.refresh();
           rerender();
         } }, "ลบ")));
     }))))));

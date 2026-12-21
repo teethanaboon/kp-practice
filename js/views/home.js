@@ -11,16 +11,23 @@ App.views.home = function (root) {
       "เบราว์เซอร์นี้ไม่อนุญาตให้บันทึกข้อมูล (localStorage) ประวัติและความคืบหน้าจะหายเมื่อปิดหน้า ลองเปิดด้วย Chrome หรือ Edge"));
   }
 
-  // นับถอยหลัง + วุฒิ
-  var exam = App.CONFIG.examDates[0];
-  var days = App.util.daysUntil(exam.date);
+  // นับถอยหลัง (ผู้ใช้เลือกรอบ e-Exam/Paper และวันสอบเองได้) + วุฒิ
+  var types = App.CONFIG.examTypes;
+  var examType = types.filter(function (t) { return t.id === settings.examType; })[0] || types[0];
+  var examDate = /^\d{4}-\d{2}-\d{2}$/.test(settings.examDate || "") ? settings.examDate : App.CONFIG.examDates[0].date;
+  var days = App.util.daysUntil(examDate);
+  var editBox = el("div", { class: "exam-edit", style: "display:none" });
   root.appendChild(el("div", { class: "grid cols-2" },
     el("div", { class: "card" },
       el("div", { class: "countdown" },
         el("div", { class: "num" }, days >= 0 ? String(days) : "–"),
         el("div", null,
           el("div", null, days > 0 ? "วันก่อนสอบ" : days === 0 ? "วันนี้วันสอบ" : "ผ่านวันสอบแล้ว"),
-          el("div", { class: "muted small" }, exam.label + " · " + App.util.thaiDate(exam.date))))),
+          el("div", { class: "muted small" }, "สอบ" + examType.name + " · " + App.util.thaiDate(examDate)))),
+      el("button", { class: "btn small ghost", type: "button", style: "margin-top:6px", onclick: function () {
+        editBox.style.display = editBox.style.display === "none" ? "" : "none";
+      } }, "✎ แก้รอบ/วันสอบ"),
+      editBox),
     el("div", { class: "card" },
       el("div", { class: "small muted" }, "วุฒิที่ใช้สมัคร (ใช้เลือกเกณฑ์ผ่าน)"),
       el("div", { class: "choice-chips", role: "radiogroup", style: "margin-top:6px" },
@@ -37,6 +44,28 @@ App.views.home = function (root) {
         })),
       el("div", { class: "small muted", style: "margin-top:6px" }, passLine(settings.level)))
   ));
+
+  // ฟอร์มแก้รอบ/วันสอบ
+  (function () {
+    var picked = examType.id;
+    var dateIn = el("input", { type: "date", class: "online-input", style: "max-width:220px", "aria-label": "วันสอบ" });
+    dateIn.value = examDate;
+    editBox.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, "สมัครสอบรอบไหน"));
+    editBox.appendChild(el("div", { class: "choice-chips", role: "radiogroup" }, types.map(function (t) {
+      return el("label", { class: "chip-input" },
+        el("input", { type: "radio", name: "examType", value: t.id, checked: t.id === picked,
+          onchange: function () { picked = t.id; } }),
+        el("span", null, t.name));
+    })));
+    editBox.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, "วันที่สอบ (ดูจากบัตรประจำตัวสอบ/ประกาศ ก.พ.)"));
+    editBox.appendChild(dateIn);
+    editBox.appendChild(el("div", { class: "btn-row tight" },
+      el("button", { class: "btn primary small", type: "button", onclick: function () {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value)) { alert("กรุณาเลือกวันที่สอบ"); return; }
+        store.update("settings", function (s) { s.examType = picked; s.examDate = dateIn.value; s.examSetAt = Date.now(); return s; });
+        App.router.render();
+      } }, "บันทึก")));
+  })();
 
   // ทำต่อ
   var exam = store.get("inProgress");

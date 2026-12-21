@@ -20,6 +20,11 @@ App.CONFIG = {
   examDates: [
     { label: "สอบรอบกระดาษ (Paper & Pencil) 2570", date: "2027-07-25" }
   ],
+  // ค่าเริ่มต้นของการนับถอยหลัง (ผู้ใช้แก้รอบ/วันสอบได้ที่หน้าแรก)
+  examTypes: [
+    { id: "paper", name: "รอบกระดาษ (Paper & Pencil)" },
+    { id: "e-exam", name: "รอบ e-Exam (สอบด้วยคอมพิวเตอร์)" }
+  ],
   // สัดส่วนหัวข้อวิชาคิดวิเคราะห์ในชุดสอบเสมือนจริง
   analyticalGroups: { quantitative: 0.4, verbal: 0.3, abstract: 0.3 },
   realRecallWeight: 3,          // ให้น้ำหนักข้อสอบจริงมากกว่าคลังรุ่นเก่า
@@ -67,6 +72,7 @@ App.ORIGIN_LABELS = {
   source: "เฉลยจากต้นทาง",
   source_unmarked: "เฉลยจากวิธีทำของต้นทาง (ต้นทางไม่ได้วงตัวเลือก)",
   claude: "เฉลยที่ Claude คิดเอง ยังไม่ยืนยัน",
+  user: "เฉลยแก้ตามที่ผู้ใช้แจ้ง",
   none: "ไม่มีเฉลย"
 };
 App.CONFIDENCE_LABELS = { high: "สูง", medium: "กลาง", low: "ต่ำ" };

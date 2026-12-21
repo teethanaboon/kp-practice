@@ -6,6 +6,7 @@ App.Picker = (function () {
 
   function originAllowed(q, origins) {
     origins = origins || DEFAULT_ORIGINS;
+    if (q.answer_origin === "user") return true; // แก้ตามที่ Tee แจ้ง
     if (q.answer_origin === "claude") return !!origins["claude_" + (q.answer_confidence || "low")];
     return !!origins[q.answer_origin];
   }

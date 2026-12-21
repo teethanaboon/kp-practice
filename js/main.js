@@ -65,7 +65,7 @@ App.applySettings = function (s) {
 App.start = function () {
   // App.storageOverride: เวอร์ชันออนไลน์ (js/online.js) ใส่ storage ที่ซิงก์ขึ้นคลาวด์
   var store = App.Store.create(App.storageOverride || undefined);
-  var bank = App.Bank.build(window.QUESTION_BANK || []);
+  var bank = App.Fixes.build(window.QUESTION_BANK || [], store.get("reports"));
   App.ctx = { store: store, bank: bank };
   App.applySettings(store.get("settings"));
   if (!window.QUESTION_BANK) {

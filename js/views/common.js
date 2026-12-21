@@ -102,6 +102,7 @@ App.ui = (function () {
     var o = q.answer_origin;
     if (o === "source") out.push(el("span", { class: "badge ok" }, App.ORIGIN_LABELS.source));
     else if (o === "source_unmarked") out.push(el("span", { class: "badge ok" }, App.ORIGIN_LABELS.source_unmarked));
+    else if (o === "user") out.push(el("span", { class: "badge primary" }, App.ORIGIN_LABELS.user));
     else if (o === "claude") out.push(el("span", { class: "badge warn" },
       App.ORIGIN_LABELS.claude + " (ความมั่นใจ: " + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + ")"));
     else out.push(el("span", { class: "badge bad" }, App.ORIGIN_LABELS.none));
@@ -171,25 +172,57 @@ App.ui = (function () {
       if (formOpen) wrap.appendChild(form());
     }
 
+    /* ฟอร์มแจ้งปัญหา — บันทึกแล้วแก้ในแอปทันที (App.Fixes) และส่งเข้าระบบออนไลน์ถ้าล็อกอินอยู่ */
     function form() {
       var sel = el("select", { "aria-label": "ประเภทปัญหา" }, REPORT_TYPES.map(function (t) {
         return el("option", { value: t[0] }, t[1]);
       }));
-      var txt = el("textarea", { rows: "3", placeholder: "รายละเอียด เช่น ตัวเลือกข้อ 3 ควรเป็น... / ตามตำราเฉลยคือข้อ...", "aria-label": "รายละเอียดปัญหา" });
+      var hasChoices = q.format !== "recall_only" && q.choices && q.choices.length;
+      // เฉลยน่าจะผิด → เลือกเฉลยที่ถูก
+      var ansSel = hasChoices ? el("select", { "aria-label": "เฉลยที่ถูก" },
+        el("option", { value: "" }, "— ไม่แน่ใจ (ซ่อนข้อนี้ไว้ก่อน) —"),
+        q.choices.map(function (c, i) {
+          return el("option", { value: String(i + 1), disabled: i + 1 === q.answer }, choiceKey(i) + " " + shorten(c));
+        })) : null;
+      var ansBox = el("div", { class: "report-fix" }, hasChoices ? el("label", null, "เฉลยที่ถูกคือ ", ansSel) : null);
+      // พิมพ์ผิด → แก้ข้อความตรงนี้
+      var stemIn = el("textarea", { rows: "3", "aria-label": "โจทย์ที่ถูก" });
+      stemIn.value = q.stem || "";
+      var choiceIns = hasChoices ? q.choices.map(function (c) { var t = el("input", { type: "text", class: "online-input" }); t.value = c; return t; }) : [];
+      var typoBox = el("div", { class: "report-fix" },
+        el("div", { class: "small muted" }, "แก้โจทย์/ตัวเลือกให้ถูก แล้วกดบันทึก"), stemIn,
+        choiceIns.map(function (t, i) { return el("label", { class: "report-choice" }, choiceKey(i) + " ", t); }));
+      var hideNote = el("div", { class: "small muted" }, "ข้อนี้จะถูกซ่อนจากการฝึก/สอบไว้ก่อน จนกว่าจะตรวจแก้ในคลัง");
+      var txt = el("textarea", { rows: "2", placeholder: "รายละเอียดเพิ่มเติม (ไม่บังคับ) เช่น อ้างอิงตำรา/มาตรา", "aria-label": "รายละเอียดปัญหา" });
+      function sync() {
+        ansBox.style.display = sel.value === "wrong_answer" ? "" : "none";
+        typoBox.style.display = sel.value === "typo" ? "" : "none";
+        hideNote.style.display = (sel.value === "image" || sel.value === "other") ? "" : "none";
+      }
+      sel.addEventListener("change", sync);
+      sync();
       return el("div", { class: "report-form" },
         el("label", null, "ประเภท ", sel),
-        txt,
+        ansBox, typoBox, hideNote, txt,
         el("div", { class: "btn-row tight" },
           el("button", { class: "btn primary small", type: "button", onclick: function () {
-            store.update("reports", function (list) {
-              list.push({ qid: q.id, type: sel.value, text: txt.value.trim(), at: Date.now() });
-              return list;
-            });
-            formOpen = false; savedMsg = "บันทึกแล้ว ส่งออกได้ที่หน้า \"รายการแจ้งปัญหา\"";
-            draw();
-          } }, "บันทึก"),
+            var r = { qid: q.id, type: sel.value, text: txt.value.trim(), at: Date.now() };
+            if (r.type === "wrong_answer" && ansSel && ansSel.value) r.answer = Number(ansSel.value);
+            if (r.type === "typo") {
+              var ns = stemIn.value.trim();
+              if (ns && ns !== String(q.stem || "").trim()) r.stem = ns;
+              var nc = choiceIns.map(function (t) { return t.value.trim(); });
+              if (nc.length && nc.some(function (v, i) { return v !== String(q.choices[i]).trim(); }) && nc.every(Boolean)) r.choices = nc;
+            }
+            store.update("reports", function (list) { list.push(r); return list; });
+            if (App.Online && App.Online.active && App.Online.sendReport) App.Online.sendReport(r);
+            App.Fixes.refresh();
+            formOpen = false;
+            App.router.render(); // แสดงเฉลย/ข้อความที่แก้แล้วทันที
+          } }, "บันทึกและแก้ทันที"),
           el("button", { class: "btn small", type: "button", onclick: function () { formOpen = false; draw(); } }, "ยกเลิก")));
     }
+    function shorten(s) { s = String(s || ""); return s.length > 40 ? s.slice(0, 40) + "…" : s; }
 
     function toggleVerify() {
       var cur = !!(store.get("verifiedOverrides") || {})[q.id];

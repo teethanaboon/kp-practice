@@ -12,7 +12,10 @@ App.Store = (function () {
         fontSize: "normal",
         theme: "light",
         scratchpad: false,
-        sound: true
+        sound: true,
+        examType: "paper",          // รอบที่สมัคร: paper | e-exam (แก้ที่หน้าแรก)
+        examDate: "2027-07-25",     // วันสอบ YYYY-MM-DD
+        examSetAt: 0                // เวลาที่แก้รอบ/วันสอบล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
       };
     },
     attempts: function () { return []; },
@@ -188,6 +191,11 @@ App.Store = (function () {
         });
       });
       if (d.verifiedOverrides) update("verifiedOverrides", function (cur) { return Object.assign(cur, d.verifiedOverrides); });
+      // รอบ/วันสอบ: ใช้ค่าที่แก้ล่าสุดจากเครื่องไหนก็ได้
+      if (d.settings && (d.settings.examSetAt || 0) > (get("settings").examSetAt || 0)) update("settings", function (s) {
+        s.examType = d.settings.examType; s.examDate = d.settings.examDate; s.examSetAt = d.settings.examSetAt;
+        return s;
+      });
       return v;
     }
 
