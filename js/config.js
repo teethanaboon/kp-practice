@@ -69,7 +69,7 @@ App.CONFIG = {
     { subject: "english", id: "en_grammar", name: "โครงสร้างประโยค", n: 5, topics: ["grammar", "error_identification"] },
     { subject: "english", id: "en_reading", name: "อ่านและทำความเข้าใจเนื้อเรื่อง", n: 10, topics: ["reading"] },
     { subject: "good_civil_servant", id: "law_criminal", name: "ประมวลกฎหมายอาญา (ความผิดต่อตำแหน่งหน้าที่ราชการ)", n: 2,
-      re: "ประมวลกฎหมายอาญา|ความผิดต่อตำแหน่งหน้าที|ปฏิบัติหน้าที่โดยมิชอบ|“ทุจริต”|เจ้าพนักงาน[^\\n]{0,40}(ทุจริต|เบียดบัง|ละเว้น)" },
+      re: "ประมวลกฎหมายอาญา|ความผิดต่อตำแหน่งหน้าที|ปฏิบัติหน้าที่โดยมิชอบ|“ทุจริต”|เจ้าพนักงาน[^\\n]{0,60}(ทุจริต|เบียดบัง|ละเว้น|เรียก|สินบน|ปลอม|ดวงตรา|ยักยอก|เอกสาร|ทำให้งาน)|ความผิดอาญา|มีความผิดฐาน|ความผิดฐานใด|ความผิดใดมีอัตราโทษ" },
     { subject: "good_civil_servant", id: "law_admin", name: "พ.ร.บ. ระเบียบบริหารราชการแผ่นดิน 2534", n: 6, topics: ["state_admin_act"] },
     { subject: "good_civil_servant", id: "law_governance", name: "พ.ร.ฎ. บริหารกิจการบ้านเมืองที่ดี 2546", n: 6, topics: ["good_governance_decree"] },
     { subject: "good_civil_servant", id: "law_procedure", name: "พ.ร.บ. วิธีปฏิบัติราชการทางปกครอง 2539", n: 6, topics: ["admin_procedure_act"] },

@@ -354,6 +354,19 @@ App.Online = (function () {
     syncState("ซิงก์แล้ว (ล้างข้อมูล)");
   }
 
+  // ส่งข้อมูลในเครื่องขึ้นทับคลาวด์โดยไม่รวมของเก่าก่อน (ใช้หลังลบรายการ เพราะการซิงก์ปกติรวมแบบไม่ลบ)
+  async function overwriteCloud() {
+    clearTimeout(pushTimer);
+    pushTimer = null;
+    var r = await call("/rest/v1/user_data?on_conflict=user_id", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ user_id: session.user_id, data: App.ctx.store.exportAll(), updated_at: new Date().toISOString() })
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    syncState("ซิงก์แล้ว");
+  }
+
   function syncingStorage() {
     var ls = window.localStorage;
     return {
@@ -672,6 +685,7 @@ App.Online = (function () {
 
   api.boot = boot;
   api.resetCloud = resetCloud;
+  api.overwriteCloud = overwriteCloud;
   api.sendReport = sendReport;
   api.deleteReport = deleteReport;
   api.imageUrl = imageUrl;

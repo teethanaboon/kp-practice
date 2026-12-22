@@ -31,9 +31,63 @@ App.ui = (function () {
       warnFlags(q),
       passage ? el("div", { class: "q-passage" }, passage.text) : null,
       passage && passage.image ? image(passage.image, "รูปประกอบบทความ") : null,
-      el("div", { class: "q-stem" }, q.stem),
+      el("div", { class: "q-stem" }, stemNodes(q.stem)),
       q.image ? image(q.image, "รูปประกอบโจทย์") : null
     );
+  }
+
+  /* แยกโจทย์เป็นช่วงข้อความ เพื่อขีดเส้นใต้จริง:
+     1) บรรทัด "คำที่ขีดเส้นใต้: ก = คำ, ข = คำ" → ขีดเส้นใต้คำนั้นในโจทย์ (ตามลำดับ) แล้วซ่อนบรรทัดนี้
+     2) โจทย์ที่บอกว่า "ขีดเส้นใต้" และมีคำใน [วงเล็บเหลี่ยม] → ขีดเส้นใต้คำในวงเล็บ
+     คืน [{t, u:true|false, label}] หรือ null ถ้าไม่ต้องแปลง/หาคำไม่เจอ (แสดงโจทย์ตามเดิม) */
+  function underlineParts(stem) {
+    stem = String(stem || "");
+    var m = stem.match(/(^|\n)\s*(?:คำ|ข้อความ)?ที่ขีดเส้นใต้\s*:\s*([^\n]+)\s*$/);
+    var ranges = [], body;
+    if (m) {
+      body = stem.slice(0, m.index).replace(/\s+$/, "");
+      var items = m[2].split(/,\s*(?=[^,=]{1,5}\s*=)/);
+      var pos = 0, ok = items.length > 0;
+      items.forEach(function (it) {
+        var mm = it.match(/^\s*([^=]{1,5}?)\s*=\s*(.+?)\s*$/);
+        if (!ok || !mm) { ok = false; return; }
+        var idx = body.indexOf(mm[2], pos);
+        if (idx < 0) idx = body.indexOf(mm[2]);
+        if (idx < 0) { ok = false; return; }
+        ranges.push({ s: idx, e: idx + mm[2].length, label: mm[1] });
+        pos = idx + mm[2].length;
+      });
+      if (!ok) return null;
+    } else if (/ขีดเส้นใต้/.test(stem) && /\[[^\]\n]+\]/.test(stem)) {
+      body = "";
+      var re = /\[([^\]\n]+)\]/g, last = 0, x;
+      while ((x = re.exec(stem))) {
+        body += stem.slice(last, x.index);
+        ranges.push({ s: body.length, e: body.length + x[1].length, label: null });
+        body += x[1];
+        last = x.index + x[0].length;
+      }
+      body += stem.slice(last);
+    } else return null;
+    ranges.sort(function (a, b) { return a.s - b.s; });
+    var out = [], cur = 0;
+    for (var i = 0; i < ranges.length; i++) {
+      var r = ranges[i];
+      if (r.s < cur) return null; // คำซ้อนกัน หาตำแหน่งไม่ชัด
+      if (r.s > cur) out.push({ t: body.slice(cur, r.s), u: false });
+      out.push({ t: body.slice(r.s, r.e), u: true, label: r.label });
+      cur = r.e;
+    }
+    if (cur < body.length) out.push({ t: body.slice(cur), u: false });
+    return out;
+  }
+  function stemNodes(stem) {
+    var parts = underlineParts(stem);
+    if (!parts) return stem;
+    return parts.map(function (p) {
+      if (!p.u) return p.t;
+      return el("span", null, el("u", null, p.t), p.label ? el("sub", { class: "u-label" }, p.label) : null);
+    });
   }
 
   function image(src, alt) {
@@ -294,7 +348,7 @@ App.ui = (function () {
   function setTitle(t) { document.title = (t ? t + " · " : "") + "ข้อสอบ ก.พ. ภาค ก"; }
 
   return {
-    subjectName: subjectName, topicName: topicName, questionBody: questionBody, choiceList: choiceList,
+    subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, choiceList: choiceList,
     originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
     openLightbox: openLightbox, setTitle: setTitle, modal: modal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName

@@ -7,7 +7,8 @@
     if (!App.state.practiceForm) {
       App.state.practiceForm = {
         subject: "analytical", topics: [], source: "all",
-        origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: true, claude_low: true },
+        // เฉลยที่ Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน ผู้ใช้เลือกเปิดเองได้ (อาจผิด)
+        origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false },
         onlyUnseen: false, onlyWrong: false, count: 10, custom: 15, feedback: "instant"
       };
     }
@@ -80,9 +81,13 @@
         chip("checkbox", "o2", f.origins.claude_high, "Claude คิดเอง (มั่นใจสูง)", null, function () {
           f.origins.claude_high = !f.origins.claude_high; rerender();
         }),
-        chip("checkbox", "o3", f.origins.claude_medium, "Claude คิดเอง (กลาง/ต่ำ)", null, function () {
+        chip("checkbox", "o3", f.origins.claude_medium, "⚠ Claude คิดเอง (มั่นใจกลาง/ต่ำ)", null, function () {
           f.origins.claude_medium = f.origins.claude_low = !f.origins.claude_medium; rerender();
         })),
+      el("div", { class: "small " + (f.origins.claude_medium ? "warn-text" : "muted") },
+        f.origins.claude_medium
+          ? "⚠ เปิดอยู่: ข้อเหล่านี้ไม่มีเฉลยจากต้นทาง Claude คิดเฉลยเองแต่ไม่แน่ใจ อาจผิดได้ — อ่านคำอธิบายประกอบ และกด \"แจ้งปัญหา\" ถ้าเห็นว่าเฉลยผิด"
+          : "ข้อที่ Claude คิดเฉลยเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน เพราะเฉลยอาจผิด ติ๊กเพื่อเปิดเองได้"),
       el("label", { class: "check", style: "margin-top:10px" },
         el("input", { type: "checkbox", checked: f.onlyUnseen, onchange: function () { f.onlyUnseen = !f.onlyUnseen; if (f.onlyUnseen) f.onlyWrong = false; rerender(); } }),
         el("span", null, "เฉพาะข้อที่ยังไม่เคยทำ")),
