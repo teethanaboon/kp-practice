@@ -1,7 +1,7 @@
 /* ตรรกะการสอบเสมือนจริงและข้อสอบจริงรายรอบ (SPEC 3.2, 3.3) — pure functions ทดสอบได้ใน selftest
    สถานะสอบที่ยังไม่ส่ง (เก็บใน storage key "inProgress"):
    {id, mode:"mock"|"round", setId, startedAt, endAt (ms หรือ null = ไม่จับเวลา), durationMin,
-    questionIds, answers:{qid:n}, flagged:{qid:true}, current, warned:{30:true,...}, shortfalls, origins,
+    questionIds, answers:{qid:n}, times:{qid:ms}, flagged:{qid:true}, current, warned:{30:true,...}, shortfalls, origins,
     pausedAt (ms เมื่อพักอยู่), pausedMs (เวลาพักสะสม), pauseCount, autoPaused,
     owner (รหัสเครื่องที่ถือการสอบอยู่), seq (เพิ่มทุกครั้งที่มีเครื่องกดทำต่อ), savedAt} ใช้ย้ายไปทำต่อเครื่องอื่น */
 window.App = window.App || {};
@@ -225,6 +225,7 @@ App.Exam = (function () {
       examSeq: seqOf(state), pauseCount: state.pauseCount || 0, pausedSec: Math.round((state.pausedMs || 0) / 1000),
       timeLimitMin: state.durationMin || null, timeUp: !!timeUp,
       level: level, questionIds: questions.map(function (q) { return q.id; }), answers: state.answers,
+      times: App.Pace.pack(questions.map(function (q) { return q.id; }), state.times),
       flagged: Object.keys(state.flagged || {}), shortfalls: state.shortfalls || [],
       scores: scores, pass: pass
     };

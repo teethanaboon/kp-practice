@@ -178,8 +178,10 @@
     App.state.liveExam = s.id;
     App.router.onLeave(function () { App.state.liveExam = null; });
     var done = false;
+    var clock = App.Pace.clock(s, qs[s.current].id);   // เวลาที่ใช้กับข้อนี้
+    App.router.onLeave(clock.stop);
 
-    function save() { s.savedAt = Date.now(); store.set("inProgress", s); }
+    function save() { clock.flush(); s.savedAt = Date.now(); store.set("inProgress", s); }
     // บันทึกเป็นระยะแม้ไม่ได้กดอะไร ให้เวลาที่ซิงก์ไปเครื่องอื่นตรง และรู้ว่ามีเครื่องอื่นรับไปทำต่อหรือยัง
     function keepAlive(now) { App.Exam.beat(s.id, now); if (now - App.Exam.savedOf(s) > 90000) save(); }
     function rerender() { save(); App.router.render(); }
@@ -354,6 +356,7 @@
     function finish(timeUp) {
       if (done) return;   // กันส่งซ้ำ (เช่น หมดเวลาขณะเปิดกล่องยืนยัน)
       done = true;
+      if (clock) clock.stop();
       App.ui.closeModal();
       App.router.setGuard(null);
       var now = Date.now();

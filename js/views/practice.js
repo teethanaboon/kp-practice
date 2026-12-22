@@ -163,13 +163,24 @@
     s.current = Math.max(0, Math.min(s.current || 0, qs.length - 1));
     var instant = s.feedback === "instant";
 
-    function save() { store.set("practice", s); }
+    function save() { if (clock) clock.flush(); store.set("practice", s); }
     function go(i) { s.current = Math.max(0, Math.min(qs.length - 1, i)); save(); App.router.render(); window.scrollTo(0, 0); }
 
     var q = qs[s.current];
     var answered = Object.keys(s.answers).length;
     var selected = s.answers[q.id];
     var revealed = instant && !!s.revealed[q.id];
+    // จับเวลาคิดรายข้อ (ไม่นับตอนอ่านเฉลย)
+    var clock = revealed ? null : App.Pace.clock(s, q.id);
+    if (clock) {
+      var leaving = function () { save(); };
+      window.addEventListener("pagehide", leaving);
+      App.router.onLeave(function () {
+        clock.stop(); window.removeEventListener("pagehide", leaving);
+        var cur = store.get("practice");   // ไปเมนูอื่นกลางข้อ: เก็บเวลาไว้ (ถ้าชุดนี้ยังไม่จบ)
+        if (cur && cur.id === s.id) store.set("practice", s);
+      });
+    }
 
     function pick(n) {
       if (revealed) return;
@@ -244,12 +255,14 @@
     }
 
     function finish() {
+      if (clock) clock.stop();
       var now = Date.now();
       var t = App.Scoring.tally(qs, s.answers);
       var attempt = {
         id: s.id, mode: "practice", feedback: s.feedback, filters: s.filters,
         startedAt: s.startedAt, finishedAt: now, durationSec: Math.round((now - s.startedAt) / 1000),
         level: s.level, questionIds: qs.map(function (x) { return x.id; }), answers: s.answers, flagged: [],
+        times: App.Pace.pack(qs.map(function (x) { return x.id; }), s.times),
         scores: { correct: t.correct, wrong: t.wrong, unanswered: t.unanswered, total: t.total, bySubject: t.bySubject },
         pass: null
       };

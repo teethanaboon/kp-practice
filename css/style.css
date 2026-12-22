@@ -222,6 +222,14 @@ input[type="number"] { width: 90px; min-height: 40px; padding: 4px 8px; border: 
 .bar-row { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr auto; gap: 10px; align-items: center; margin: 6px 0; }
 .bar { height: 10px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--primary); }
+.pace-bar { position: relative; }
+.pace-bar > b { position: absolute; top: 0; width: 2px; height: 100%; background: var(--ink); }
+.pace-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pace-item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; font: inherit; color: inherit; text-align: center; background: var(--surface-2); border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+.pace-item strong { font-size: 1.3em; }
+.pace-item:hover:not(:disabled) { border-color: var(--primary); }
+.pace-item:disabled { cursor: default; opacity: .6; }
+@media (max-width: 560px) { .pace-row { grid-template-columns: 1fr; } }
 .bar.low > i { background: var(--bad); }
 .bar.mid > i { background: #c98a00; }
 .bar.high > i { background: var(--ok); }

@@ -28,7 +28,9 @@ App.views.review = function (root, attemptId) {
 
   // สรุป — ร้อยละถูกและเวลาเฉลี่ยคิดจากข้อที่ตอบเท่านั้น ข้อที่ข้ามแยกไว้ต่างหาก
   var answered = t.correct + t.wrong;
-  var avgSec = answered ? a.durationSec / answered : 0;
+  var times = App.Pace.unpack(a);   // เวลารายข้อ (ครั้งเก่าไม่มี)
+  var pace = times ? App.Pace.summary(qs, answers, times) : null;
+  var avgSec = answered ? (pace ? pace.sec : a.durationSec) / answered : 0;
   var target = App.CONFIG.targetSecPerQuestion;
   var enough = answered >= Math.max(5, Math.ceil(t.total / 2));  // ตอบมากพอจะประเมินเป้าเวลาได้
   root.appendChild(el("div", { class: "card" },
@@ -36,7 +38,7 @@ App.views.review = function (root, attemptId) {
       stat(t.correct + "/" + answered, "ตอบถูก (จากข้อที่ตอบ)"),
       stat(answered ? App.util.pct(t.correct, answered) + "%" : "–", "ความแม่นยำ"),
       stat(t.unanswered + "/" + t.total, "ไม่ได้ตอบ"),
-      stat(answered ? App.util.formatDuration(avgSec) : "–", "เวลาเฉลี่ย/ข้อที่ตอบ")),
+      stat(answered ? App.util.formatDuration(avgSec) : "–", pace ? "เวลาคิดเฉลี่ย/ข้อที่ตอบ" : "เวลาเฉลี่ย/ข้อที่ตอบ")),
     !answered ? el("p", { class: "small muted", style: "text-align:center;margin-top:10px" }, "ยังไม่ได้ตอบสักข้อ") :
       !enough ? el("p", { class: "small muted", style: "text-align:center;margin-top:10px" },
         "ตอบไป " + answered + " จาก " + t.total + " ข้อ — ยังน้อยเกินไปที่จะประเมินเป้าเวลา (≈ " + App.util.formatDuration(target) + " นาที/ข้อ)") :
@@ -45,6 +47,8 @@ App.views.review = function (root, attemptId) {
         (avgSec > target ? "ช้ากว่าเป้า ลองฝึกจับเวลาเพิ่ม" : "อยู่ในเป้า")),
     a.mode === "mock" && t.unanswered ? el("p", { class: "small muted" }, "คะแนนสอบเสมือนจริงด้านบนนับข้อที่ไม่ได้ตอบเป็น 0 ตามสนามจริง") : null,
     t.noAnswerKey ? el("p", { class: "small muted" }, "มี " + t.noAnswerKey + " ข้อที่ไม่มีเฉลย ไม่นับคะแนน") : null));
+
+  if (pace && answered) root.appendChild(paceCard());
 
   var topicKeys = Object.keys(t.byTopic);
   if (topicKeys.length > 1) {
@@ -109,11 +113,15 @@ App.views.review = function (root, attemptId) {
   var flaggedSet = {};
   (a.flagged || []).forEach(function (id) { flaggedSet[id] = true; });
   if ((a.flagged || []).length) filters.push(["flagged", "ทำเครื่องหมาย", qs.filter(function (q) { return flaggedSet[q.id]; }).length]);
+  if (pace) [["slowOk", "⏱ ถูกแต่ช้า"], ["skip", "⏱ ควรข้ามก่อน"], ["rush", "⏱ รีบแล้วผิด"]].forEach(function (k) {
+    if (pace[k[0]]) filters.push(["pace:" + k[0], k[1], pace[k[0]]]);
+  });
   App.CONFIG.subjects.forEach(function (s) {
     var n = qs.filter(function (q) { return q.subject === s.id; }).length;
     if (n && n < qs.length) filters.push(["subj:" + s.id, s.short, n]);
   });
-  root.appendChild(el("div", { class: "tabs", role: "tablist" }, filters.map(function (f) {
+  if (!filters.some(function (f) { return f[0] === st.filter; })) st.filter = "all";
+  root.appendChild(el("div", { class: "tabs", role: "tablist", id: "review-tabs" }, filters.map(function (f) {
     return el("button", {
       type: "button", class: st.filter === f[0] ? "active" : "", role: "tab", "aria-selected": st.filter === f[0] ? "true" : "false",
       onclick: function () { st.filter = f[0]; App.router.render(); }
@@ -123,6 +131,7 @@ App.views.review = function (root, attemptId) {
   var shown = qs.map(function (q, i) { return { q: q, i: i }; }).filter(function (x) {
     if (st.filter === "all") return true;
     if (st.filter.indexOf("subj:") === 0) return x.q.subject === st.filter.slice(5);
+    if (st.filter.indexOf("pace:") === 0) return App.Pace.kind(x.q, answers[x.q.id], times[x.q.id]) === st.filter.slice(5);
     if (st.filter === "flagged") return !!flaggedSet[x.q.id];
     return status(x.q) === st.filter;
   });
@@ -134,7 +143,7 @@ App.views.review = function (root, attemptId) {
       : sta === "unanswered" ? el("span", { class: "badge warn" }, "ไม่ได้ตอบ")
       : el("span", { class: "badge" }, "ไม่มีเฉลย");
     root.appendChild(el("div", { class: "card" },
-      el("div", { style: "float:right" }, verdict),
+      el("div", { style: "float:right" }, times && times[q.id] ? el("span", { class: "badge" + (times[q.id] > target ? " warn" : "") }, "⏱ " + App.util.formatDuration(times[q.id])) : null, " ", verdict),
       ui.questionBody(q, "ข้อ " + (x.i + 1)),
       ui.choiceList(q, { selected: mine, reveal: true }),
       ui.answerDetails(q)));
@@ -142,6 +151,27 @@ App.views.review = function (root, attemptId) {
 
   function stat(n, label) {
     return el("div", { class: "stat" }, el("div", { class: "num" }, n), el("div", { class: "lbl" }, label));
+  }
+
+  // สรุปเวลารายข้อ: กดตัวเลขเพื่อดูข้อกลุ่มนั้น
+  function paceCard() {
+    var fd = App.util.formatDuration, tip = [];
+    function group(k, label, hint) {
+      return el("button", { type: "button", class: "pace-item " + k, disabled: !pace[k], onclick: function () {
+        st.filter = "pace:" + k; App.router.render();
+        var tabs = document.getElementById("review-tabs"); if (tabs) tabs.scrollIntoView();
+      } }, el("strong", null, pace[k] + " ข้อ"), el("span", null, label), el("small", { class: "muted" }, hint));
+    }
+    if (pace.skip) tip.push("ข้อที่ควรข้ามก่อนใช้เวลาไป " + fd(pace.skipSec) + " นาที เท่ากับทำข้ออื่นได้ราว " + Math.max(1, Math.round(pace.skipSec / target)) + " ข้อ ในห้องสอบให้ทำเครื่องหมายแล้วกลับมาทีหลัง");
+    if (pace.slowOk) tip.push("ข้อที่ถูกแต่ช้า ให้ฝึกซ้ำจนเร็วขึ้น");
+    if (pace.rush) tip.push("ข้อที่รีบแล้วผิด อ่านโจทย์ซ้ำอีกรอบก่อนตอบ");
+    return el("div", { class: "card" },
+      el("h2", { style: "margin-top:0" }, "เวลารายข้อ"),
+      el("div", { class: "pace-row" },
+        group("slowOk", "ถูกแต่ช้า", "เกิน " + fd(target) + " นาที"),
+        group("skip", "ควรข้ามก่อน", "เกิน " + fd(App.Pace.skipSec()) + " นาที แล้วผิดหรือไม่ได้ตอบ"),
+        group("rush", "รีบแล้วผิด", "ไม่ถึง " + App.Pace.RUSH_SEC + " วินาที")),
+      el("p", { class: "small muted", style: "margin-bottom:0" }, tip.length ? tip.join(" · ") : "ไม่มีข้อที่ช้าหรือรีบผิดปกติ"));
   }
 
   // คะแนนสอบเสมือนจริง: รวม /200 แยก 3 วิชา พร้อมเกณฑ์ผ่านตามวุฒิ (คิดใหม่จากคำตอบ เผื่อคลังเปลี่ยน)

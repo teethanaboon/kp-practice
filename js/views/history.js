@@ -146,6 +146,25 @@
         el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "เคยทำ " + a.seen + "/" + a.total + " ข้อในคลัง"));
     })));
 
+    // เวลาคิดต่อข้อรายหัวข้อ (ชุดที่ทำหลังมีการจับเวลารายข้อ)
+    var pace = App.Pace.byTopic(attempts.slice(-60), bank.get).filter(function (x) { return x.n >= 3; });
+    var tgt = App.Pace.target(), fd = App.util.formatDuration;
+    root.appendChild(el("h2", null, "เวลาต่อข้อรายหัวข้อ"));
+    if (!pace.length) root.appendChild(el("p", { class: "small muted" }, "จะแสดงเมื่อตอบอย่างน้อย 3 ข้อในหัวข้อเดียวกัน (นับเฉพาะชุดที่ทำตั้งแต่มีการจับเวลารายข้อ)"));
+    else {
+      root.appendChild(el("p", { class: "small muted" }, "เฉพาะข้อที่ตอบ ใน 60 ครั้งล่าสุด · เป้า " + fd(tgt) + " นาที/ข้อ · เรียงจากช้าไปเร็ว"));
+      var top = Math.max(tgt * 1.25, pace[0].avg);
+      root.appendChild(el("div", { class: "card" }, pace.map(function (x) {
+        var tag = !x.slow ? null : x.acc >= 0.7 ? el("span", { class: "badge warn" }, "แม่นแต่ช้า ฝึกความเร็ว") : el("span", { class: "badge bad" }, "ช้าและยังไม่แม่น ทำทีหลัง");
+        return el("div", null,
+          el("div", { class: "bar-row" }, el("span", null, ui.subjectName(x.subject, true) + " · " + ui.topicName(x.subject, x.topic)),
+            el("div", { class: "bar pace-bar " + (x.slow ? "low" : "high") }, el("i", { style: "width:" + Math.round(x.avg / top * 100) + "%" }),
+              el("b", { style: "left:" + Math.round(tgt / top * 100) + "%", title: "เป้า " + fd(tgt) })),
+            el("span", { class: "small nowrap" }, fd(x.avg) + " นาที")),
+          el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "ตอบ " + x.n + " ข้อ ถูก " + Math.round(x.acc * 100) + "%" + (x.slowOk ? " · ถูกแต่ช้า " + x.slowOk + " ข้อ" : "") + " ", tag));
+      })));
+    }
+
     var others = attempts.filter(function (a) { return a.mode !== "mock"; });
     if (others.length) {
       root.appendChild(el("h2", null, "ฝึกและข้อสอบรายรอบล่าสุด"));
