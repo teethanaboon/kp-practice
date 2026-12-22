@@ -148,7 +148,7 @@
     var others = attempts.filter(function (a) { return a.mode !== "mock"; });
     if (others.length) {
       root.appendChild(el("h2", null, "ฝึกและข้อสอบรายรอบล่าสุด"));
-      root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", null,
+      root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", { class: "attempt-list" },
         el("tbody", null, others.slice(-15).reverse().map(function (a) {
           var s = a.scores || {};
           var label = a.mode === "round" ? "รายรอบ · " + ((bank.set(a.setId) || {}).title || a.setId) : "ฝึกรายหัวข้อ";
