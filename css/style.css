@@ -386,3 +386,18 @@ html[data-theme="dark"] .admin-list .w { color: #f0c36d; }
   .in-exam .menu-btn { display: none; }
   .q-table th, .q-table td { padding: 5px 6px; }
 }
+
+/* แผนวันนี้ (หน้าแรก) */
+.plan-card { margin-top: 12px; border-color: var(--primary); }
+.plan-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.plan-head h2 { margin: 0; }
+.plan-days { display: flex; gap: 8px; margin: 10px 0; }
+.plan-day { display: flex; flex-direction: column; align-items: center; font-size: .8em; color: var(--muted); }
+.plan-day i { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; }
+.plan-day.part i { border-color: var(--ok); }
+.plan-day.done i { background: var(--ok); border-color: var(--ok); color: #fff; }
+.plan-day.today { color: var(--ink); font-weight: 700; }
+.plan-day.today i { box-shadow: 0 0 0 2px var(--primary-soft); }
+.plan-card .progress { flex: none; }
+.plan-card select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.ok-text { color: var(--ok); }

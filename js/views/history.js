@@ -152,7 +152,7 @@
       root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", { class: "attempt-list" },
         el("tbody", null, others.slice(-15).reverse().map(function (a) {
           var s = a.scores || {};
-          var label = a.mode === "round" ? "รายรอบ · " + ((bank.set(a.setId) || {}).title || a.setId) : "ฝึกรายหัวข้อ";
+          var label = a.mode === "round" ? "รายรอบ · " + ((bank.set(a.setId) || {}).title || a.setId) : a.daily ? "แผนวันนี้" : "ฝึกรายหัวข้อ";
           return el("tr", null, el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)), el("td", null, label),
             el("td", { class: "num" }, (s.correct || 0) + "/" + (s.total || 0)),
               el("td", { class: "nowrap" }, el("a", { href: "#/review/" + a.id }, "ดูเฉลย"), " ",

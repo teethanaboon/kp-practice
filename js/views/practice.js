@@ -151,7 +151,7 @@
   App.views.practiceRun = function (root) {
     var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
     var s = store.get("practice");
-    ui.setTitle("กำลังฝึก");
+    ui.setTitle(s && s.daily ? "แผนวันนี้" : "กำลังฝึก");
     if (!s || !s.questionIds || !s.questionIds.length) {
       root.appendChild(el("div", { class: "empty" }, "ไม่มีชุดฝึกที่ค้างอยู่ ",
         el("a", { href: "#/practice" }, "เริ่มชุดใหม่")));
@@ -181,11 +181,12 @@
     }
 
     root.appendChild(el("div", { class: "runbar" },
-      el("strong", null, "ฝึก · ข้อ " + (s.current + 1) + "/" + qs.length),
+      el("strong", null, (s.daily ? "แผนวันนี้" : "ฝึก") + " · ข้อ " + (s.current + 1) + "/" + qs.length),
       el("div", { class: "progress", "aria-hidden": "true" }, el("i", { style: "width:" + Math.round(answered / qs.length * 100) + "%" })),
       el("span", { class: "small muted nowrap" }, "ตอบแล้ว " + answered)));
 
     var card = el("div", { class: "card" },
+      (s.reviewIds || []).indexOf(q.id) >= 0 ? el("div", null, el("span", { class: "badge warn" }, "↻ เคยผิด ทบทวนซ้ำ")) : null,
       ui.questionBody(q, "ข้อ " + (s.current + 1)),
       ui.choiceList(q, { selected: selected, reveal: revealed, onPick: revealed ? null : pick }));
     if (revealed) {
@@ -235,9 +236,10 @@
       else if (k === "Enter" && instant && revealed) { e.preventDefault(); if (isLast) finishAsk(); else go(s.current + 1); }
     });
 
-    function finishAsk() {
+    async function finishAsk() {
       var left = qs.length - Object.keys(s.answers).length;
-      if (left > 0 && !window.confirm("ยังไม่ได้ตอบ " + left + " ข้อ ต้องการจบชุดและดูผลเลยไหม?")) return;
+      if (left > 0 && !await ui.ask("จบชุดนี้เลยไหม?", "ยังไม่ได้ตอบ " + left + " ข้อ", "จบชุดและดูผล")) return;
+      if (store.findAttempt(s.id)) return;  // กันกดซ้ำ
       finish();
     }
 
@@ -251,6 +253,7 @@
         scores: { correct: t.correct, wrong: t.wrong, unanswered: t.unanswered, total: t.total, bySubject: t.bySubject },
         pass: null
       };
+      if (s.daily) { attempt.daily = s.daily; attempt.dailyGoal = s.dailyGoal; }
       store.addAttempt(attempt);
       store.recordAnswers(qs, s.answers, now);
       store.set("practice", null);

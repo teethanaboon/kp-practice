@@ -109,13 +109,16 @@ App.views.home = function (root) {
       } }, "บันทึก")));
   })();
 
+  root.appendChild(App.views.planCard());
+
   // ทำต่อ
   var exam = store.get("inProgress");
   if (exam && exam.questionIds && exam.questionIds.length) {
     root.appendChild(App.views.examPendingNotice(exam));
   }
   var practice = store.get("practice");
-  if (practice && practice.questionIds && practice.questionIds.length) {
+  var isToday = practice && practice.daily === App.Plan.dayKey(Date.now());  // การ์ดแผนวันนี้มีปุ่มทำต่อแล้ว
+  if (practice && !isToday && practice.questionIds && practice.questionIds.length) {
     var done = Object.keys(practice.answers || {}).length;
     root.appendChild(el("div", { class: "notice ok" },
       el("strong", null, "มีชุดฝึกที่ยังทำไม่จบ "), "(ตอบแล้ว " + done + "/" + practice.questionIds.length + " ข้อ) ",
@@ -171,7 +174,7 @@ App.views.home = function (root) {
         var s = a.scores || {};
         return el("tr", null,
           el("td", null, App.util.thaiDateTime(a.finishedAt)),
-          el("td", null, a.mode === "practice" ? "ฝึกรายหัวข้อ" : a.mode === "mock" ? "สอบเสมือนจริง" : a.mode === "round" ? "ข้อสอบรายรอบ" : a.mode),
+          el("td", null, a.daily ? "แผนวันนี้" : a.mode === "practice" ? "ฝึกรายหัวข้อ" : a.mode === "mock" ? "สอบเสมือนจริง" : a.mode === "round" ? "ข้อสอบรายรอบ" : a.mode),
           el("td", { class: "num" }, a.mode === "mock" && s.mock ? App.util.fmtNum(s.mock.total) + "/" + s.mock.full + (a.pass ? " ผ่าน" : " ไม่ผ่าน")
             : (s.correct || 0) + "/" + (s.total || 0)),
           el("td", null, el("a", { href: "#/review/" + a.id }, "ดูเฉลย")));

@@ -17,7 +17,9 @@ App.Store = (function () {
         examRound: 0,               // ช่วงรอบ e-Exam ตามวุฒิ (ดู CONFIG.examSchedule)
         examCustom: false,          // true = ใช้ examDate ที่ผู้ใช้กำหนดเอง
         examDate: "2027-07-25",     // วันสอบ YYYY-MM-DD (ใช้เมื่อ examCustom)
-        examSetAt: 0                // เวลาที่แก้รอบ/วันสอบล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
+        examSetAt: 0,               // เวลาที่แก้รอบ/วันสอบล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
+        planSize: 30,               // จำนวนข้อต่อวันของ "แผนวันนี้"
+        planSetAt: 0                // เวลาที่แก้ planSize ล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
       };
     },
     attempts: function () { return []; },
@@ -107,10 +109,12 @@ App.Store = (function () {
           var a = answers[q.id];
           if (a === undefined || a === null) return;
           var s = st[q.id] || { seen: 0, correct: 0, wrong: 0, lastAt: 0, streak: 0 };
+          var due = App.Plan ? App.Plan.srs(s) : null;
           s.seen++;
           if (a === q.answer) { s.correct++; s.streak = (s.streak > 0 ? s.streak : 0) + 1; }
           else { s.wrong++; s.streak = 0; }
           s.lastAt = at;
+          if (App.Plan) App.Plan.schedule(s, due, a === q.answer, at);  // คิวทบทวนแบบเว้นระยะ
           st[q.id] = s;
         });
         return st;
@@ -223,6 +227,10 @@ App.Store = (function () {
         s.examType = d.settings.examType; s.examDate = d.settings.examDate; s.examSetAt = d.settings.examSetAt;
         if (d.settings.examRound !== undefined) s.examRound = d.settings.examRound;
         if (d.settings.examCustom !== undefined) s.examCustom = d.settings.examCustom;
+        return s;
+      });
+      if (d.settings && (d.settings.planSetAt || 0) > (get("settings").planSetAt || 0)) update("settings", function (s) {
+        s.planSize = d.settings.planSize; s.planSetAt = d.settings.planSetAt;
         return s;
       });
       return v;

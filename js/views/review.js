@@ -16,7 +16,7 @@ App.views.review = function (root, attemptId) {
   var st = App.state.review;
 
   var titles = { practice: "ผลการฝึก", mock: "ผลสอบเสมือนจริง", round: "ผลข้อสอบจริงรายรอบ" };
-  root.appendChild(el("h1", null, titles[a.mode] || "ผลการทำข้อสอบ"));
+  root.appendChild(el("h1", null, a.daily ? "ผลแผนวันนี้" : titles[a.mode] || "ผลการทำข้อสอบ"));
   root.appendChild(el("p", { class: "muted small" }, App.util.thaiDateTime(a.finishedAt) +
     " · ใช้เวลา " + App.util.formatDuration(a.durationSec) +
     (a.timeLimitMin ? " จาก " + App.util.formatDuration(a.timeLimitMin * 60) : "") +
@@ -62,6 +62,10 @@ App.views.review = function (root, attemptId) {
       })));
   }
 
+  // แผนวันนี้: บอกว่าข้อที่ผิดจะกลับมาเมื่อไร
+  if (a.daily && t.wrong) root.appendChild(el("div", { class: "notice ok" },
+    "ข้อที่ผิด " + t.wrong + " ข้อจะกลับมาให้ทำซ้ำในแผนวันถัดไป และเว้นห่างขึ้นเรื่อย ๆ (" + App.Plan.INTERVALS.join(", ") + " วัน) จนตอบถูกครบทุกครั้ง"));
+
   var claudeCount = qs.filter(function (q) { return q.answer_origin === "claude"; }).length;
   if (claudeCount) root.appendChild(el("div", { class: "notice warn" },
     "ชุดนี้มี " + claudeCount + " ข้อที่ใช้เฉลยที่ Claude คิดเอง (ยังไม่ยืนยัน)"));
@@ -85,7 +89,8 @@ App.views.review = function (root, attemptId) {
   root.appendChild(el("div", { class: "btn-row" },
     a.mode === "mock" ? el("a", { class: "btn primary", href: "#/exam" }, "สอบชุดใหม่") : null,
     a.mode === "round" ? el("a", { class: "btn primary", href: "#/rounds" }, "เลือกรอบอื่น") : null,
-    el("a", { class: "btn" + (a.mode === "practice" ? " primary" : ""), href: "#/practice" }, "ฝึกชุดใหม่"),
+    a.daily ? el("a", { class: "btn primary", href: "#/" }, "กลับไปดูแผนวันนี้")
+      : el("a", { class: "btn" + (a.mode === "practice" ? " primary" : ""), href: "#/practice" }, "ฝึกชุดใหม่"),
     a.mode !== "practice" ? el("a", { class: "btn", href: "#/history" }, "ประวัติคะแนน") : null,
     el("a", { class: "btn", href: "#/" }, "หน้าแรก")));
 
