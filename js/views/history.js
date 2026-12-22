@@ -59,6 +59,30 @@
     return g;
   }
 
+  // ปุ่มลบประวัติ 1 ครั้ง (ถามยืนยันก่อนเสมอ)
+  function deleteButton(a, label, score) {
+    return el("button", {
+      type: "button", class: "btn small danger", "aria-label": "ลบ " + label + " " + App.util.thaiDateTime(a.finishedAt),
+      onclick: async function () {
+        var online = App.Online && App.Online.active;
+        var v = await App.ui.modal({
+          title: "ลบประวัติครั้งนี้?",
+          body: [
+            el("p", null, el("strong", null, label), " · " + score, el("br"), App.util.thaiDateTime(a.finishedAt)),
+            el("p", { class: "small muted" }, "ลบแล้วกู้คืนไม่ได้" + (online ? " และจะหายจากทุกเครื่องที่ใช้บัญชีนี้" : "") +
+              " · สมุดข้อผิดและความแม่นยำสะสมรายหัวข้อยังคงเดิม")
+          ],
+          buttons: [{ text: "ลบ", value: "delete", danger: true }, { text: "ยกเลิก", value: "cancel", focus: true }]
+        });
+        if (v !== "delete") return;
+        var y = window.scrollY;
+        App.ctx.store.deleteAttempt(a.id);
+        App.router.render();
+        window.scrollTo(0, y);
+      }
+    }, "ลบ");
+  }
+
   App.views.history = function (root) {
     var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
     var settings = store.get("settings");
@@ -94,7 +118,8 @@
             }),
             el("td", null, el("span", { class: "badge " + (a.pass ? "ok" : "bad") }, a.pass ? "ผ่าน" : "ไม่ผ่าน")),
             el("td", { class: "num nowrap" }, App.util.formatDuration(a.durationSec)),
-            el("td", null, el("a", { href: "#/review/" + a.id }, "ดูเฉลย")));
+            el("td", { class: "nowrap" }, el("a", { href: "#/review/" + a.id }, "ดูเฉลย"), " ",
+              deleteButton(a, "สอบเสมือนจริง", m ? App.util.fmtNum(m.total) + "/" + m.full + " คะแนน" : "-")));
         }))))));
     }
 
@@ -128,7 +153,9 @@
           var s = a.scores || {};
           var label = a.mode === "round" ? "รายรอบ · " + ((bank.set(a.setId) || {}).title || a.setId) : "ฝึกรายหัวข้อ";
           return el("tr", null, el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)), el("td", null, label),
-            el("td", { class: "num" }, (s.correct || 0) + "/" + (s.total || 0)), el("td", null, el("a", { href: "#/review/" + a.id }, "ดูเฉลย")));
+            el("td", { class: "num" }, (s.correct || 0) + "/" + (s.total || 0)),
+              el("td", { class: "nowrap" }, el("a", { href: "#/review/" + a.id }, "ดูเฉลย"), " ",
+                deleteButton(a, label, "ถูก " + (s.correct || 0) + "/" + (s.total || 0) + " ข้อ")));
         }))))));
     }
 

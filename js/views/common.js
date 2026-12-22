@@ -341,7 +341,8 @@ App.ui = (function () {
       box.addEventListener("click", function (e) { if (e.target === box) close("cancel"); });
       document.addEventListener("keydown", onKey, true);
       document.body.appendChild(box);
-      if (btns[0]) btns[0].focus();
+      var fi = (opts.buttons || []).filter(Boolean).map(function (b) { return !!b.focus; }).indexOf(true);
+      if (btns[Math.max(fi, 0)]) btns[Math.max(fi, 0)].focus();
     });
   }
 

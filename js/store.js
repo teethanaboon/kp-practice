@@ -3,7 +3,7 @@
 window.App = window.App || {};
 
 App.Store = (function () {
-  var KEYS = ["settings", "attempts", "inProgress", "practice", "qstats", "reports", "verifiedOverrides", "flashcards"];
+  var KEYS = ["settings", "attempts", "inProgress", "practice", "qstats", "reports", "verifiedOverrides", "flashcards", "deletedAttempts"];
   var DEFAULTS = {
     settings: function () {
       return {
@@ -26,7 +26,8 @@ App.Store = (function () {
     qstats: function () { return {}; },
     reports: function () { return []; },
     verifiedOverrides: function () { return {}; },
-    flashcards: function () { return {}; }
+    flashcards: function () { return {}; },
+    deletedAttempts: function () { return {}; }   // {id: เวลาที่ลบ} กันการซิงก์ดึงรายการที่ลบแล้วกลับมา
   };
 
   function memoryStorage() {
@@ -127,6 +128,14 @@ App.Store = (function () {
       return null;
     }
 
+    // ลบประวัติ 1 ครั้ง และจำ id ไว้ เพื่อให้เครื่องอื่นลบตามตอนซิงก์ (ไม่แตะ qstats: สถิติรายข้อ/สมุดข้อผิดคงเดิม)
+    function deleteAttempt(id) {
+      if (!findAttempt(id)) return false;
+      update("deletedAttempts", function (m) { m[id] = Date.now(); return m; });
+      update("attempts", function (list) { return list.filter(function (a) { return a.id !== id; }); });
+      return true;
+    }
+
     function exportAll() {
       var data = {};
       KEYS.forEach(function (k) { data[k] = get(k); });
@@ -145,7 +154,7 @@ App.Store = (function () {
           var d = obj.data;
           if (d.attempts !== undefined && !Array.isArray(d.attempts)) errors.push("attempts ต้องเป็นรายการ");
           if (d.reports !== undefined && !Array.isArray(d.reports)) errors.push("reports ต้องเป็นรายการ");
-          ["settings", "qstats", "verifiedOverrides", "flashcards"].forEach(function (k) {
+          ["settings", "qstats", "verifiedOverrides", "flashcards", "deletedAttempts"].forEach(function (k) {
             if (d[k] !== undefined && (d[k] === null || typeof d[k] !== "object" || Array.isArray(d[k])))
               errors.push(k + " ต้องเป็น object");
           });
@@ -158,20 +167,24 @@ App.Store = (function () {
       var v = validateImport(obj);
       if (!v.ok) return v;
       KEYS.forEach(function (k) { if (obj.data[k] !== undefined) set(k, obj.data[k]); });
+      if (obj.data.attempts !== undefined && obj.data.deletedAttempts === undefined) set("deletedAttempts", null); // ไฟล์รุ่นเก่า
       return v;
     }
 
     /* รวมข้อมูลจากอีกเครื่องเข้ากับเครื่องนี้ (ไม่ลบของเดิม)
-       attempts/reports: รวมโดยไม่ซ้ำ id/เวลา, qstats/flashcards: ใช้รายการที่อัปเดตล่าสุดต่อข้อ,
+       attempts/reports: รวมโดยไม่ซ้ำ id/เวลา (ยกเว้น attempts ที่เครื่องใดเครื่องหนึ่งลบแล้ว), qstats/flashcards: ใช้รายการที่อัปเดตล่าสุดต่อข้อ,
        verifiedOverrides: รวมกัน, settings/inProgress/practice: คงของเครื่องนี้ */
     function mergeImport(obj) {
       var v = validateImport(obj);
       if (!v.ok) return v;
       var d = obj.data;
-      if (Array.isArray(d.attempts)) update("attempts", function (list) {
+      if (d.deletedAttempts) update("deletedAttempts", function (m) { return Object.assign({}, d.deletedAttempts, m); });
+      var gone = get("deletedAttempts");
+      if (Array.isArray(d.attempts) || d.deletedAttempts) update("attempts", function (list) {
         var seen = {};
+        list = list.filter(function (a) { return !gone[a.id]; });
         list.forEach(function (a) { seen[a.id] = true; });
-        d.attempts.forEach(function (a) { if (a && a.id && !seen[a.id]) { list.push(a); seen[a.id] = true; } });
+        (d.attempts || []).forEach(function (a) { if (a && a.id && !seen[a.id] && !gone[a.id]) { list.push(a); seen[a.id] = true; } });
         list.sort(function (x, y) { return (x.finishedAt || 0) - (y.finishedAt || 0); });
         return list;
       });
@@ -207,7 +220,7 @@ App.Store = (function () {
 
     return {
       persistent: ok, get: get, set: set, update: update, recordAnswers: recordAnswers,
-      addAttempt: addAttempt, findAttempt: findAttempt,
+      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt,
       exportAll: exportAll, validateImport: validateImport, importAll: importAll, mergeImport: mergeImport, clearAll: clearAll
     };
   }
