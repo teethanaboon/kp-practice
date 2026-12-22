@@ -581,7 +581,7 @@ App.Online = (function () {
         var rows = await r.json();
         board.textContent = "";
         if (!rows.length) { board.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อมูล")); return; }
-        board.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+        board.appendChild(el("div", { class: "table-wrap" }, el("table", { class: "stack" },
           el("thead", null, el("tr", null, el("th", null, "อันดับ"), el("th", null, "ผู้ใช้"),
             el("th", { class: "num" }, "สอบเสมือนจริงสูงสุด"), el("th", { class: "num" }, "สอบไป (ครั้ง)"),
             el("th", { class: "num" }, "ข้อที่ฝึก"), el("th", { class: "num" }, "ตอบถูก"), el("th", null, "สอบล่าสุด"))),
@@ -597,6 +597,7 @@ App.Online = (function () {
               el("td", { class: "num" }, acc),
               el("td", { class: "small nowrap" }, x.last_mock_at ? App.util.thaiDateTime(Number(x.last_mock_at)) : "-"));
           })))));
+        App.ui.labelTables(board);
       } catch (e) {
         board.textContent = "";
         board.appendChild(el("div", { class: "notice bad" }, "โหลดอันดับไม่สำเร็จ: " + e.message));
@@ -657,7 +658,7 @@ App.Online = (function () {
       try {
         var j = await adminCall({ action: "list" });
         list.textContent = "";
-        list.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+        list.appendChild(el("div", { class: "table-wrap" }, el("table", { class: "stack" },
           el("thead", null, el("tr", null, el("th", null, "อวตาร"), el("th", null, "อีเมล"), el("th", null, "สิทธิ์"), el("th", null, "เข้าใช้ล่าสุด"), el("th", null, ""))),
           el("tbody", null, j.users.map(function (u) {
             var me = u.user_id === session.user_id;
@@ -681,6 +682,7 @@ App.Online = (function () {
                   try { await adminCall({ action: "remove", email: u.email, user_id: u.user_id }); load(); } catch (e) { say(e.message); }
                 } }, "ลบ")));
           })))));
+        App.ui.labelTables(list);
       } catch (e) {
         list.textContent = "";
         list.appendChild(el("div", { class: "notice bad" }, "โหลดรายชื่อไม่สำเร็จ: " + e.message));

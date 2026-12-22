@@ -103,7 +103,7 @@
         }))));
 
       root.appendChild(el("h2", null, "การสอบเสมือนจริงทั้งหมด (" + mocks.length + " ครั้ง)"));
-      root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", null,
+      root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", { class: "stack" },
         el("thead", null, el("tr", null, el("th", null, "วันที่"), el("th", { class: "num" }, "รวม"),
           App.CONFIG.subjects.map(function (s) { return el("th", { class: "num" }, s.short); }),
           el("th", null, "ผล"), el("th", { class: "num" }, "เวลา"), el("th", null, ""))),
@@ -121,6 +121,7 @@
             el("td", { class: "nowrap" }, el("a", { href: "#/review/" + a.id }, "ดูเฉลย"), " ",
               deleteButton(a, "สอบเสมือนจริง", m ? App.util.fmtNum(m.total) + "/" + m.full + " คะแนน" : "-")));
         }))))));
+      ui.labelTables(root);
     }
 
     // ความแม่นยำรายหัวข้อสะสม (จาก qstats ทุกโหมด)

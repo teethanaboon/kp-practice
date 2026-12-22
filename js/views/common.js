@@ -331,6 +331,15 @@ App.ui = (function () {
 
   /* กล่องโต้ตอบของแอป (แทน window.confirm) opts: {title, body: node|[nodes], buttons: [{text, value, primary, danger}]}
      คืน Promise<value> (กด Esc หรือพื้นหลัง = "cancel") */
+  // ตารางกว้าง (class "stack"): บนมือถือแสดงเป็นรายการซ้อนแนวตั้ง โดยใช้หัวตารางเป็นป้ายหน้าแต่ละช่อง
+  function labelTables(root) {
+    Array.prototype.forEach.call(root.querySelectorAll("table.stack"), function (t) {
+      var heads = Array.prototype.map.call(t.querySelectorAll("thead th"), function (h) { return h.textContent; });
+      Array.prototype.forEach.call(t.querySelectorAll("tbody tr"), function (r) {
+        Array.prototype.forEach.call(r.children, function (c, i) { c.setAttribute("data-label", heads[i] || ""); });
+      });
+    });
+  }
   var closeActive = null;
   function closeModal() { if (closeActive) closeActive("cancel"); }
   // ถามยืนยันด้วยกล่องของแอป คืน Promise<boolean>
@@ -373,7 +382,7 @@ App.ui = (function () {
   return {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, choiceNodes: choiceNodes, choiceList: choiceList,
     originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
-    openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, closeModal: closeModal, reportTools: reportTools,
+    openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName
   };
 })();

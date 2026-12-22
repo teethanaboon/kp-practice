@@ -351,3 +351,12 @@ html[data-theme="dark"] .admin-list .w { color: #f0c36d; }
 .pause-card { text-align: center; }
 .pause-card .btn-row { justify-content: center; }
 .pause-time { font-size: 2.6em; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
+/* ตารางบนมือถือ */
+@media (max-width: 600px) {
+  th, td { padding: 8px 5px; }
+  table.stack, table.stack tbody { display: block; }
+  table.stack thead { display: none; }
+  table.stack tr { display: block; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+  table.stack td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border: 0; padding: 3px 4px; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  table.stack td::before { content: attr(data-label); color: var(--muted, #6b7385); font-size: .88em; font-weight: 400; margin-right: auto; }
+}
