@@ -49,6 +49,15 @@ App.Exam = (function () {
     });
     return out;
   }
+  // ระดับการเลี่ยง: 2 = อยู่ในชุดสอบล่าสุด n ชุด, 1 = เพิ่งทำในโหมดอื่น (ฝึก/รายรอบ/ทบทวน) m ครั้งล่าสุด
+  function avoidLevels(attempts, nMock, nOther) {
+    var out = {};
+    (attempts || []).filter(function (a) { return a.mode !== "mock"; }).slice(-nOther).forEach(function (a) {
+      (a.questionIds || []).forEach(function (id) { out[id] = 1; });
+    });
+    Object.keys(recentIds(attempts, nMock)).forEach(function (id) { out[id] = 2; });
+    return out;
+  }
 
   /* ตรวจล่วงหน้าว่าคลังแต่ละวิชาพอไหม (ไม่สุ่มจริง) */
   function checkPool(questions, config, origins) {
@@ -62,7 +71,8 @@ App.Exam = (function () {
     opts = opts || {};
     var now = opts.now || Date.now();
     var r = App.Picker.pickMock(questions, config, {
-      origins: opts.origins, seed: opts.seed, recentIds: recentIds(opts.attempts, config.avoidRecentAttempts || 3)
+      origins: opts.origins, seed: opts.seed,
+      recentIds: avoidLevels(opts.attempts, config.avoidRecentAttempts || 3, config.avoidRecentPractice || 10)
     });
     return {
       id: App.util.uid("mock"), mode: "mock", setId: null, startedAt: now,
@@ -139,7 +149,7 @@ App.Exam = (function () {
   }
 
   return {
-    recentIds: recentIds, checkPool: checkPool, createMock: createMock, roundDurationMin: roundDurationMin,
+    recentIds: recentIds, avoidLevels: avoidLevels, checkPool: checkPool, createMock: createMock, roundDurationMin: roundDurationMin,
     roundQuestions: roundQuestions, createRound: createRound, setAnswer: setAnswer, clearAnswer: clearAnswer,
     toggleFlag: toggleFlag, summary: summary, buildAttempt: buildAttempt
   };

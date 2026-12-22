@@ -42,11 +42,15 @@ App.Picker = (function () {
   /* เลือก n ข้อจาก pool: ให้น้ำหนักข้อสอบจริง และเลี่ยงข้อใน avoid ถ้าคลังพอ */
   function pickWeighted(pool, n, rand, config, avoid) {
     avoid = avoid || {};
-    var fresh = pool.filter(function (q) { return !avoid[q.id]; });
-    var stale = pool.filter(function (q) { return avoid[q.id]; });
+    // avoid[id]: true/2 = ชุดสอบล่าสุด (เลี่ยงที่สุด), 1 = เพิ่งฝึก — หยิบข้อใหม่ก่อน แล้วค่อยไล่ระดับ
+    var lv = function (q) { var v = avoid[q.id]; return v === true ? 2 : (v || 0); };
     var w = function (q) { return q.set_kind === "real_recall" ? ((config && config.realRecallWeight) || 3) : 1; };
-    var got = App.util.weightedSample(fresh, n, w, rand);
-    if (got.length < n) got = got.concat(App.util.weightedSample(stale, n - got.length, w, rand));
+    var got = [];
+    [0, 1, 2].forEach(function (L) {
+      if (got.length >= n) return;
+      var tier = pool.filter(function (q) { return lv(q) === L; });
+      got = got.concat(App.util.weightedSample(tier, n - got.length, w, rand));
+    });
     return got;
   }
 
@@ -185,7 +189,7 @@ App.Picker = (function () {
 
   return {
     DEFAULT_ORIGINS: DEFAULT_ORIGINS, originAllowed: originAllowed, isMockEligible: isMockEligible,
-    groupOf: groupOf, bucketOf: bucketOf, apportion: apportion, orderForExam: orderForExam, pickMock: pickMock,
+    groupOf: groupOf, bucketOf: bucketOf, apportion: apportion, orderForExam: orderForExam, pickMock: pickMock, pickWeighted: pickWeighted,
     filterPractice: filterPractice, pickPractice: pickPractice
   };
 })();

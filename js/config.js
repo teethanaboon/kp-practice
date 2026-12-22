@@ -79,6 +79,7 @@ App.CONFIG = {
   longPassageChars: 600,        // บทความยาวตั้งแต่กี่ตัวอักษร (ต่ำกว่านี้/ไม่มีบทความแยก = บทความสั้น)
   realRecallWeight: 3,          // ให้น้ำหนักข้อสอบจริงมากกว่าคลังรุ่นเก่า
   avoidRecentAttempts: 3,       // เลี่ยงข้อที่อยู่ใน n ชุดสอบล่าสุดถ้าคลังพอ
+  avoidRecentPractice: 10,      // และเลี่ยงรองลงมา: ข้อที่เพิ่งทำในโหมดอื่น n ครั้งล่าสุด
   targetSecPerQuestion: 108,    // 1.8 นาที/ข้อ
   excludeFromMockFlags: ["source_error", "incomplete_choices", "needs_image"],
   storagePrefix: "ocsc-mock:v1:"
