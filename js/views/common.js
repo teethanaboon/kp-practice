@@ -29,11 +29,69 @@ App.ui = (function () {
         q.set_kind === "real_recall" ? el("span", { class: "badge" }, "ข้อสอบจริง (จำมา)") : null
       ),
       warnFlags(q),
-      passage ? el("div", { class: "q-passage" }, underlineAsked(q.stem) ? stemNodes(passage.text, true) : passage.text) : null,
+      passage ? el("div", { class: "q-passage" }, richText(passage.text, underlineAsked(q.stem))) : null,
       passage && passage.image ? image(passage.image, "รูปประกอบบทความ") : null,
-      el("div", { class: "q-stem" }, stemNodes(q.stem)),
+      el("div", { class: "q-stem" }, richText(q.stem)),
       q.image ? image(q.image, "รูปประกอบโจทย์") : null
     );
+  }
+
+  /* แยกข้อความเป็นช่วง: ข้อความธรรมดา กับตาราง (2 แถวขึ้นไปที่คั่นเซลล์ด้วย "|" และจำนวนเซลล์เท่ากัน)
+     คืน [{text}|{rows:[[...]]}] — "<" ในเซลล์ = รวมกับเซลล์ซ้าย */
+  function tableBlocks(text) {
+    var out = [], buf = [], rows = [];
+    function flushText() { if (buf.length) { out.push({ text: buf.join("\n") }); buf = []; } }
+    function flushRows() {
+      if (rows.length >= 2) { flushText(); out.push({ rows: rows.map(function (r) { return r.cells; }) }); }
+      else rows.forEach(function (r) { buf.push(r.raw); });
+      rows = [];
+    }
+    String(text || "").split("\n").forEach(function (ln) {
+      var cells = ln.indexOf("|") >= 0 ? ln.split("|").map(function (c) { return c.trim(); }) : null;
+      var cols = cells && columnRow(cells);
+      if (cols) { flushRows(); flushText(); out.push({ rows: cols }); }
+      else if (cells && cells.length >= 2) {
+        if (rows.length && rows[0].cells.length !== cells.length) flushRows();
+        rows.push({ raw: ln, cells: cells });
+      } else { flushRows(); buf.push(ln); }
+    });
+    flushRows(); flushText();
+    return out;
+  }
+  // บรรทัดเดียวแบบ "สดมภ์ ก. … | สดมภ์ ข. … | สดมภ์ ค. …" (หรือ เงื่อนไข …) → ตารางหัว 1 แถว ข้อมูล 1 แถว
+  function columnRow(cells) {
+    var parts = cells.map(function (c) { return c.match(/^((?:สดมภ์|คอลัมน์)\s*[กขค]|เงื่อนไข)[.:]?\s+([\s\S]+)$/); });
+    if (parts.length < 2 || !parts.every(Boolean)) return null;
+    return [parts.map(function (m) { return m[1]; }), parts.map(function (m) { return m[2]; })];
+  }
+  var NUMERIC = /^(?:[-+]?\s?\d[\d.,\/%]*|\?|-|)$/;
+  function tableNode(rows) {
+    var isNum = function (c) { return NUMERIC.test(c); };
+    var grid = rows.every(function (r) { return r.every(isNum); });
+    // หัวตาราง = แถวบน ๆ จนกว่าจะเจอแถวที่ช่องข้อมูลส่วนใหญ่เป็นตัวเลข
+    var h = grid ? 0 : 1;
+    if (!grid) while (h < rows.length - 1 && rows[h].slice(1).filter(isNum).length * 2 <= rows[h].length - 1) h++;
+    // หัวซ้อน: แถวเลขลำดับใต้หัวที่รวมเซลล์ (มุมซ้ายว่าง) ยังเป็นหัว
+    while (h > 0 && h < rows.length - 1 && rows[h][0] === "") h++;
+    var tr = function (r, head) {
+      var cells = [];
+      r.forEach(function (c, i) {
+        if (c === "<" && cells.length) { cells[cells.length - 1].span++; return; }
+        cells.push({ c: c, span: 1, i: i });
+      });
+      return el("tr", null, cells.map(function (x) {
+        return el(head ? "th" : "td", { class: !head && !grid && rows.length > 2 && x.i > 0 && isNum(x.c) ? "num" : null, colspan: x.span > 1 ? x.span : null },
+          x.c === "?" ? el("strong", { class: "q-unknown" }, "?") : x.c);
+      }));
+    };
+    return el("div", { class: "table-wrap q-table" }, el("table", { class: grid ? "num-grid" : null },
+      h ? el("thead", null, rows.slice(0, h).map(function (r) { return tr(r, true); })) : null,
+      el("tbody", null, rows.slice(h).map(function (r) { return tr(r, false); }))));
+  }
+  function richText(text, force) {
+    var blocks = tableBlocks(text);
+    if (!blocks.some(function (b) { return b.rows; })) return force === false ? text : stemNodes(text, force);
+    return blocks.map(function (b) { return b.rows ? tableNode(b.rows) : el("div", null, b.text); });
   }
 
   /* แยกโจทย์เป็นช่วงข้อความ เพื่อขีดเส้นใต้จริง:
@@ -96,6 +154,22 @@ App.ui = (function () {
     return parts.map(function (p) {
       if (!p.u) return p.t;
       return el("span", null, el("u", null, p.t), p.label ? el("sub", { class: "u-label" }, p.label) : null);
+    });
+  }
+
+  /* โหลดรูปของข้อถัด ๆ ไปไว้ก่อน (โจทย์และบทความ) เปิดถึงแล้วรูปขึ้นทันที */
+  var preloaded = {};
+  function preload(qs) {
+    if (window.IMAGE_DATA) return;  // ไฟล์พกพามีรูปในตัวแล้ว
+    qs.filter(Boolean).forEach(function (q) {
+      var p = App.ctx.bank.passageOf(q);
+      [q.image, p && p.image].filter(Boolean).forEach(function (src) {
+        if (preloaded[src]) return;
+        preloaded[src] = true;
+        var get = App.Online && App.Online.active ? App.Online.imageUrl(src) : Promise.resolve(src);
+        get.then(function (u) { var im = new Image(); im.onerror = function () { delete preloaded[src]; }; im.src = u; })
+          .catch(function () { delete preloaded[src]; });
+      });
     });
   }
 
@@ -380,7 +454,7 @@ App.ui = (function () {
   function setTitle(t) { document.title = (t ? t + " · " : "") + "ข้อสอบ ก.พ. ภาค ก"; }
 
   return {
-    subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, choiceNodes: choiceNodes, choiceList: choiceList,
+    subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, tableBlocks: tableBlocks, tableNode: tableNode, preload: preload, choiceNodes: choiceNodes, choiceList: choiceList,
     originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
     openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName

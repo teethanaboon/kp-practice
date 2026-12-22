@@ -80,6 +80,7 @@ App.CONFIG = {
   avoidRecentAttempts: 3,       // เลี่ยงข้อที่อยู่ใน n ชุดสอบล่าสุดถ้าคลังพอ
   avoidRecentPractice: 10,      // และเลี่ยงรองลงมา: ข้อที่เพิ่งทำในโหมดอื่น n ครั้งล่าสุด
   targetSecPerQuestion: 108,    // 1.8 นาที/ข้อ
+  mockMinChoices: 4,            // สนามจริงมี 4 ตัวเลือก ข้อที่มีน้อยกว่านี้ (จริง/เท็จ ฯลฯ) ใช้เฉพาะโหมดฝึก
   excludeFromMockFlags: ["source_error", "incomplete_choices", "needs_image"],
   storagePrefix: "ocsc-mock:v1:"
 };

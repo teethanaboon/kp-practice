@@ -25,6 +25,7 @@ App.router = (function () {
     var root = document.getElementById("view");
     keyHandler = null;
     guard = null;
+    menu(false);
     cleanups.splice(0).forEach(function (fn) { try { fn(); } catch (e) { /* ไม่ต้องทำอะไร */ } });
     root.textContent = "";
     var match = null, args = [];
@@ -50,6 +51,24 @@ App.router = (function () {
   function addRoute(re, view, nav) { routes.push({ re: re, view: view, nav: nav || "" }); }
   // ฟังก์ชันที่ต้องเรียกก่อนเปลี่ยนหน้า (เช่น หยุดตัวจับเวลา)
   function onLeave(fn) { cleanups.push(fn); }
+
+  // ปุ่มเมนูบนมือถือ (จอกว้างแสดงเมนูปกติ ปุ่มนี้ซ่อนด้วย CSS)
+  function menu(open) {
+    var bar = document.querySelector(".topbar"), btn = document.querySelector(".menu-btn");
+    if (!bar || !btn) return;
+    bar.classList.toggle("menu-open", open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.textContent = open ? "✕ ปิดเมนู" : "☰ เมนู";
+  }
+  document.addEventListener("click", function (e) {
+    var bar = document.querySelector(".topbar");
+    if (!bar || !e.target.closest) return;
+    if (e.target.closest(".menu-btn")) menu(!bar.classList.contains("menu-open"));
+    else if (bar.classList.contains("menu-open") && (!e.target.closest(".nav") || e.target.closest(".nav a"))) menu(false);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && document.querySelector(".topbar.menu-open")) { menu(false); document.querySelector(".menu-btn").focus(); }
+  });
 
   /* กันออกจากหน้าโดยไม่ถาม (ระหว่างสอบ): fn(target) ถูกเรียกเมื่อ hash เปลี่ยนไปหน้าอื่น รวมถึงปุ่มย้อนกลับ */
   function setGuard(fn) { guard = fn ? { hash: location.hash, fn: fn } : null; }

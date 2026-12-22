@@ -360,3 +360,23 @@ html[data-theme="dark"] .admin-list .w { color: #f0c36d; }
   table.stack td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border: 0; padding: 3px 4px; text-align: right; white-space: normal; overflow-wrap: anywhere; }
   table.stack td::before { content: attr(data-label); color: var(--muted, #6b7385); font-size: .88em; font-weight: 400; margin-right: auto; }
 }
+/* ตารางในโจทย์/บทความ */
+.q-table { margin: 10px 0; white-space: normal; }
+.q-table table { width: auto; max-width: 100%; background: var(--surface); font-size: .92em; line-height: 1.5; }
+.q-table th, .q-table td { border: 1px solid var(--line-strong, #b9b3a5); padding: 6px 10px; }
+.q-table th { text-align: center; background: var(--surface-2); vertical-align: middle; }
+.q-table .num-grid td { min-width: 52px; text-align: center; font-size: 1.15em; font-variant-numeric: tabular-nums; }
+/* ตารางกว้างบนมือถือ: เลื่อนข้างแล้วคอลัมน์แรกยังอยู่ */
+.q-table table:not(.num-grid) td:first-child, .q-table table:not(.num-grid) th:first-child { position: sticky; left: 0; z-index: 1; }
+.q-table table:not(.num-grid) td:first-child { background: var(--surface); }
+.q-unknown { color: var(--primary); }
+/* เมนูบนมือถือ: ปุ่มเดียว */
+.menu-btn { display: none; }
+@media (max-width: 720px) {
+  .menu-btn { display: inline-block; margin-left: auto; padding: 6px 14px; min-height: 40px; font: inherit; color: #fff; background: rgba(255,255,255,.16); border: 0; border-radius: 8px; cursor: pointer; }
+  .topbar:not(.menu-open) .nav { display: none; }
+  .topbar.menu-open .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px 0 8px; }
+  .topbar.menu-open .nav > * { padding: 10px 12px; }
+  .in-exam .menu-btn { display: none; }
+  .q-table th, .q-table td { padding: 5px 6px; }
+}

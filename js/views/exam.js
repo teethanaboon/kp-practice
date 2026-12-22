@@ -118,7 +118,7 @@
     var o = settings.mockOrigins;
     root.appendChild(el("p", { class: "small muted" }, "ใช้ข้อที่เฉลยมาจากต้นทาง" +
       (o.claude_high ? " + เฉลยที่ Claude คิดเอง (มั่นใจสูง)" : "") + (o.claude_medium ? " + (มั่นใจกลาง)" : "") + (o.claude_low ? " + (มั่นใจต่ำ)" : "") +
-      " · ไม่ใช้ข้อที่โจทย์/ตัวเลือกในต้นฉบับผิด และข้อซ้ำ (ปรับได้ที่ ", el("a", { href: "#/settings" }, "ตั้งค่า"), ")"));
+      " · ไม่ใช้ข้อที่โจทย์/ตัวเลือกในต้นฉบับผิด ข้อที่มีไม่ถึง 4 ตัวเลือก และข้อซ้ำ (ปรับได้ที่ ", el("a", { href: "#/settings" }, "ตั้งค่า"), ")"));
 
     root.appendChild(el("div", { class: "btn-row" },
       el("button", { class: "btn primary", type: "button", disabled: pool.every(function (p) { return !p.have; }), onclick: async function () {
@@ -266,6 +266,8 @@
       else if (k === "ArrowLeft") { e.preventDefault(); if (s.current > 0) go(s.current - 1); }
       else if (k === "f" || k === "F") { e.preventDefault(); App.Exam.toggleFlag(s, q.id); rerender(); }
     });
+
+    ui.preload(qs.slice(s.current + 1, s.current + 4));   // 3 ข้อถัดไป
 
     // ตัวจับเวลา: อ่านเวลาจาก endAt ทุกวินาที (ไม่สะสม tick)
     var iv;

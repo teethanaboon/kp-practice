@@ -17,6 +17,7 @@ App.Picker = (function () {
   function isMockEligible(q, origins, config) {
     var bad = (config && config.excludeFromMockFlags) || ["source_error", "incomplete_choices", "needs_image"];
     if (!hasAnswer(q) || q.duplicate_of) return false;
+    if ((q.choices || []).length < ((config && config.mockMinChoices) || 4)) return false; // จริง/เท็จ ฯลฯ ไม่เหมือนสนามจริง
     if ((q.flags || []).some(function (f) { return bad.indexOf(f) >= 0; })) return false;
     return originAllowed(q, origins);
   }
