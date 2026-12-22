@@ -158,7 +158,7 @@ input[type="number"] { width: 90px; min-height: 40px; padding: 4px 8px; border: 
 .q-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
 .q-no { font-weight: 700; color: var(--primary); }
 .q-stem { font-size: var(--fs-stem); white-space: pre-wrap; line-height: 1.8; margin: 6px 0 14px; overflow-wrap: anywhere; }
-.q-stem u { text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.q-stem u, .q-passage u, .choice u { text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .q-stem .u-label { font-size: .7em; color: var(--muted, #666); margin-left: 1px; }
 .q-passage {
   white-space: pre-wrap; background: var(--surface-2); border-left: 4px solid var(--primary);

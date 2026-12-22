@@ -29,7 +29,7 @@ App.ui = (function () {
         q.set_kind === "real_recall" ? el("span", { class: "badge" }, "ข้อสอบจริง (จำมา)") : null
       ),
       warnFlags(q),
-      passage ? el("div", { class: "q-passage" }, passage.text) : null,
+      passage ? el("div", { class: "q-passage" }, underlineAsked(q.stem) ? stemNodes(passage.text, true) : passage.text) : null,
       passage && passage.image ? image(passage.image, "รูปประกอบบทความ") : null,
       el("div", { class: "q-stem" }, stemNodes(q.stem)),
       q.image ? image(q.image, "รูปประกอบโจทย์") : null
@@ -38,27 +38,31 @@ App.ui = (function () {
 
   /* แยกโจทย์เป็นช่วงข้อความ เพื่อขีดเส้นใต้จริง:
      1) บรรทัด "คำที่ขีดเส้นใต้: ก = คำ, ข = คำ" → ขีดเส้นใต้คำนั้นในโจทย์ (ตามลำดับ) แล้วซ่อนบรรทัดนี้
-     2) โจทย์ที่บอกว่า "ขีดเส้นใต้" และมีคำใน [วงเล็บเหลี่ยม] → ขีดเส้นใต้คำในวงเล็บ
+     2) โจทย์ที่บอกว่า "ขีดเส้นใต้"/"underlined" และมีคำใน [วงเล็บเหลี่ยม] → ขีดเส้นใต้คำในวงเล็บ (รวมถึงในบทความของข้อนั้น)
+     3) ตัวเลือกที่ลงท้ายด้วย "(ขีดเส้นใต้: คำ)" → ขีดเส้นใต้คำนั้นในตัวเลือก (choiceNodes)
      คืน [{t, u:true|false, label}] หรือ null ถ้าไม่ต้องแปลง/หาคำไม่เจอ (แสดงโจทย์ตามเดิม) */
-  function underlineParts(stem) {
+  function underlineAsked(stem) { return /ขีดเส้นใต้|underlined/i.test(stem || ""); }
+  function underlineParts(stem, force) {
     stem = String(stem || "");
     var m = stem.match(/(^|\n)\s*(?:คำ|ข้อความ)?ที่ขีดเส้นใต้\s*:\s*([^\n]+)\s*$/);
     var ranges = [], body;
     if (m) {
       body = stem.slice(0, m.index).replace(/\s+$/, "");
-      var items = m[2].split(/,\s*(?=[^,=]{1,5}\s*=)/);
+      var items = m[2].split(/,\s*(?=[^,=]{1,16}\s*=)/);
       var pos = 0, ok = items.length > 0;
       items.forEach(function (it) {
-        var mm = it.match(/^\s*([^=]{1,5}?)\s*=\s*(.+?)\s*$/);
+        var mm = it.match(/^\s*([^=]{1,16}?)\s*=\s*(.+?)\s*$/);
         if (!ok || !mm) { ok = false; return; }
         var idx = body.indexOf(mm[2], pos);
         if (idx < 0) idx = body.indexOf(mm[2]);
         if (idx < 0) { ok = false; return; }
-        ranges.push({ s: idx, e: idx + mm[2].length, label: mm[1] });
+        // ไม่ต้องกำกับเลขซ้ำ ถ้าโจทย์พิมพ์เลขไว้ติดกับคำอยู่แล้ว หรือเป็น "ข้อความที่ 1"
+        var end = idx + mm[2].length, near = body.slice(Math.max(0, idx - 6), idx) + body.slice(end, end + 6);
+        ranges.push({ s: idx, e: end, label: near.indexOf(mm[1]) >= 0 || /^ข้อความ/.test(mm[1]) ? null : mm[1] });
         pos = idx + mm[2].length;
       });
       if (!ok) return null;
-    } else if (/ขีดเส้นใต้/.test(stem) && /\[[^\]\n]+\]/.test(stem)) {
+    } else if ((force || underlineAsked(stem)) && /\[[^\]\n]+\]/.test(stem)) {
       body = "";
       var re = /\[([^\]\n]+)\]/g, last = 0, x;
       while ((x = re.exec(stem))) {
@@ -81,8 +85,13 @@ App.ui = (function () {
     if (cur < body.length) out.push({ t: body.slice(cur), u: false });
     return out;
   }
-  function stemNodes(stem) {
-    var parts = underlineParts(stem);
+  function choiceNodes(c) {
+    var m = String(c || "").match(/^([\s\S]*?)\s*\(ขีดเส้นใต้:\s*([^)]+?)\s*\)\s*$/);
+    var i = m ? m[1].indexOf(m[2]) : -1;
+    return i < 0 ? c : [m[1].slice(0, i), el("u", null, m[2]), m[1].slice(i + m[2].length)];
+  }
+  function stemNodes(stem, force) {
+    var parts = underlineParts(stem, force);
     if (!parts) return stem;
     return parts.map(function (p) {
       if (!p.u) return p.t;
@@ -144,7 +153,7 @@ App.ui = (function () {
         onclick: state.onPick ? function () { state.onPick(n); } : null
       },
         el("span", { class: "key" }, choiceKey(i)),
-        el("span", { class: "txt" }, c),
+        el("span", { class: "txt" }, choiceNodes(c)),
         mark
       ));
     }));
@@ -362,7 +371,7 @@ App.ui = (function () {
   function setTitle(t) { document.title = (t ? t + " · " : "") + "ข้อสอบ ก.พ. ภาค ก"; }
 
   return {
-    subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, choiceList: choiceList,
+    subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, choiceNodes: choiceNodes, choiceList: choiceList,
     originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
     openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, closeModal: closeModal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName
