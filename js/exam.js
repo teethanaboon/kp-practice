@@ -1,7 +1,8 @@
 /* ตรรกะการสอบเสมือนจริงและข้อสอบจริงรายรอบ (SPEC 3.2, 3.3) — pure functions ทดสอบได้ใน selftest
    สถานะสอบที่ยังไม่ส่ง (เก็บใน storage key "inProgress"):
    {id, mode:"mock"|"round", setId, startedAt, endAt (ms หรือ null = ไม่จับเวลา), durationMin,
-    questionIds, answers:{qid:n}, flagged:{qid:true}, current, warned:{30:true,...}, shortfalls, origins} */
+    questionIds, answers:{qid:n}, flagged:{qid:true}, current, warned:{30:true,...}, shortfalls, origins,
+    pausedAt (ms เมื่อพักอยู่), pausedMs (เวลาพักสะสม), pauseCount, autoPaused} */
 window.App = window.App || {};
 
 App.Timer = (function () {
@@ -125,6 +126,41 @@ App.Exam = (function () {
     return { total: state.questionIds.length, answered: answered, unanswered: state.questionIds.length - answered, flagged: flagged };
   }
 
+  /* พักสอบ: หยุดเวลาไว้ที่ at, ทำต่อ: เลื่อนเวลาสิ้นสุดออกไปเท่าเวลาที่พัก */
+  function pause(state, at, auto) {
+    if (state.pausedAt) return state;
+    state.pausedAt = Math.max(at, state.startedAt || 0);
+    state.autoPaused = !!auto;
+    return state;
+  }
+  function resume(state, now) {
+    if (!state.pausedAt) return state;
+    var d = Math.max(0, now - state.pausedAt);
+    if (state.endAt) state.endAt += d;
+    state.pausedMs = (state.pausedMs || 0) + d;
+    state.pauseCount = (state.pauseCount || 0) + 1;
+    delete state.pausedAt; delete state.autoPaused;
+    return state;
+  }
+  // วินาทีที่เหลือ (ตอนพักอยู่ = ค้างไว้ที่เวลาที่กดพัก) null = ไม่จับเวลา
+  function remaining(state, now) { return App.Timer.remainingSec(state.endAt, state.pausedAt || now); }
+
+  /* จำเวลาล่าสุดที่หน้าสอบยังเปิดอยู่ (เก็บเฉพาะเครื่องนี้ ไม่ซิงก์) ใช้หาว่าปิดแท็บ/เครื่องดับไปตอนไหน */
+  function beatKey() { return ((App.CONFIG && App.CONFIG.storagePrefix) || "") + "examBeat"; }
+  function beat(id, now) { try { window.localStorage.setItem(beatKey(), id + "|" + now); } catch (e) { /* ข้าม */ } }
+  function lastBeat(id) {
+    try {
+      var v = (window.localStorage.getItem(beatKey()) || "").split("|");
+      return v[0] === id && +v[1] ? +v[1] : null;
+    } catch (e) { return null; }
+  }
+  // เปิดแอปใหม่แล้วมีการสอบค้างที่ไม่ได้กดพัก = ปิดแท็บ/รีเฟรช → ถือว่าพักไว้ตั้งแต่ตอนนั้น
+  function autoPause(state, beatAt, now) {
+    if (!state || !state.questionIds || !state.questionIds.length || state.pausedAt || !beatAt) return false;
+    pause(state, Math.min(beatAt, now), true);
+    return true;
+  }
+
   /* สร้างผลการสอบจากสถานะ (questions = ข้อที่ยังหาเจอในคลัง) */
   function buildAttempt(state, questions, now, level, config, timeUp) {
     var finishedAt = now;
@@ -140,7 +176,8 @@ App.Exam = (function () {
     return {
       id: state.id, mode: state.mode, setId: state.setId || null,
       startedAt: state.startedAt, finishedAt: finishedAt,
-      durationSec: Math.max(0, Math.round((finishedAt - state.startedAt) / 1000)),
+      durationSec: Math.max(0, Math.round((finishedAt - state.startedAt - (state.pausedMs || 0)) / 1000)),
+      pauseCount: state.pauseCount || 0, pausedSec: Math.round((state.pausedMs || 0) / 1000),
       timeLimitMin: state.durationMin || null, timeUp: !!timeUp,
       level: level, questionIds: questions.map(function (q) { return q.id; }), answers: state.answers,
       flagged: Object.keys(state.flagged || {}), shortfalls: state.shortfalls || [],
@@ -151,6 +188,7 @@ App.Exam = (function () {
   return {
     recentIds: recentIds, avoidLevels: avoidLevels, checkPool: checkPool, createMock: createMock, roundDurationMin: roundDurationMin,
     roundQuestions: roundQuestions, createRound: createRound, setAnswer: setAnswer, clearAnswer: clearAnswer,
-    toggleFlag: toggleFlag, summary: summary, buildAttempt: buildAttempt
+    toggleFlag: toggleFlag, summary: summary, buildAttempt: buildAttempt,
+    pause: pause, resume: resume, remaining: remaining, beat: beat, lastBeat: lastBeat, autoPause: autoPause
   };
 })();

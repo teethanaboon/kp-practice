@@ -319,6 +319,14 @@ App.ui = (function () {
 
   /* กล่องโต้ตอบของแอป (แทน window.confirm) opts: {title, body: node|[nodes], buttons: [{text, value, primary, danger}]}
      คืน Promise<value> (กด Esc หรือพื้นหลัง = "cancel") */
+  var closeActive = null;
+  function closeModal() { if (closeActive) closeActive("cancel"); }
+  // ถามยืนยันด้วยกล่องของแอป คืน Promise<boolean>
+  function ask(title, body, okText, danger) {
+    return modal({ title: title, body: body, buttons: [
+      { text: okText, value: "ok", primary: !danger, danger: danger }, { text: "ยกเลิก", value: "cancel", focus: true }
+    ] }).then(function (v) { return v === "ok"; });
+  }
   function modal(opts) {
     return new Promise(function (resolve) {
       var prevFocus = document.activeElement;
@@ -334,6 +342,7 @@ App.ui = (function () {
       function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close("cancel"); } }
       function close(v) {
         box.remove();
+        closeActive = null;
         document.removeEventListener("keydown", onKey, true);
         if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) { /* ข้าม */ }
         resolve(v);
@@ -341,6 +350,7 @@ App.ui = (function () {
       box.addEventListener("click", function (e) { if (e.target === box) close("cancel"); });
       document.addEventListener("keydown", onKey, true);
       document.body.appendChild(box);
+      closeActive = close;
       var fi = (opts.buttons || []).filter(Boolean).map(function (b) { return !!b.focus; }).indexOf(true);
       if (btns[Math.max(fi, 0)]) btns[Math.max(fi, 0)].focus();
     });
@@ -351,7 +361,7 @@ App.ui = (function () {
   return {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, choiceList: choiceList,
     originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
-    openLightbox: openLightbox, setTitle: setTitle, modal: modal, reportTools: reportTools,
+    openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, closeModal: closeModal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName
   };
 })();

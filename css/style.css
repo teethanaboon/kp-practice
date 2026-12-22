@@ -346,3 +346,8 @@ html[data-theme="dark"] .admin-list .w { color: #f0c36d; }
   .attempt-list td:last-child { width: 58px; text-align: center; }
   .attempt-list td:last-child .btn { margin-top: 6px; }
 }
+/* ระหว่างสอบ: ซ่อนเมนู ออกได้ทางปุ่มพักสอบ */
+.in-exam .topbar .nav { display: none; }
+.pause-card { text-align: center; }
+.pause-card .btn-row { justify-content: center; }
+.pause-time { font-size: 2.6em; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }

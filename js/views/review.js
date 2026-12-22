@@ -20,6 +20,7 @@ App.views.review = function (root, attemptId) {
   root.appendChild(el("p", { class: "muted small" }, App.util.thaiDateTime(a.finishedAt) +
     " · ใช้เวลา " + App.util.formatDuration(a.durationSec) +
     (a.timeLimitMin ? " จาก " + App.util.formatDuration(a.timeLimitMin * 60) : "") +
+    (a.pauseCount ? " · พักสอบ " + a.pauseCount + " ครั้ง รวม " + App.util.formatDuration(a.pausedSec) + " (ไม่นับเวลา)" : "") +
     (a.mode === "round" && a.setId && bank.set(a.setId) ? " · " + bank.set(a.setId).title : "")));
   if (a.timeUp) root.appendChild(el("div", { class: "notice warn" }, "หมดเวลา ระบบส่งคำตอบให้อัตโนมัติ"));
   if (a.mode === "mock") root.appendChild(mockScoreCard(a, qs));

@@ -112,12 +112,7 @@ App.views.home = function (root) {
   // ทำต่อ
   var exam = store.get("inProgress");
   if (exam && exam.questionIds && exam.questionIds.length) {
-    var es = App.Exam.summary(exam);
-    root.appendChild(el("div", { class: "notice ok" },
-      el("strong", null, exam.mode === "round" ? "มีข้อสอบรายรอบที่ยังทำไม่จบ " : "มีการสอบเสมือนจริงที่ยังไม่ส่ง "),
-      "(ตอบแล้ว " + es.answered + "/" + es.total + " ข้อ" +
-        (exam.endAt ? " · เวลาเหลือ " + App.Timer.format(App.Timer.remainingSec(exam.endAt, Date.now())) : "") + ") ",
-      el("a", { class: "btn primary", href: "#/exam/run", style: "margin-left:8px" }, "ทำต่อ")));
+    root.appendChild(App.views.examPendingNotice(exam));
   }
   var practice = store.get("practice");
   if (practice && practice.questionIds && practice.questionIds.length) {

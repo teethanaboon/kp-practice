@@ -385,7 +385,12 @@ App.Online = (function () {
     if (api.isAdmin) nav.appendChild(el("a", { class: "online-extra", href: "#/users", "data-nav": "users" }, "👥 ผู้ใช้"));
     nav.appendChild(el("a", {
       class: "online-extra", href: "#/",
-      onclick: function (e) { e.preventDefault(); if (confirm("ออกจากระบบ และล้างข้อมูลในเครื่องนี้? (ประวัติถูกเก็บบนคลาวด์แล้ว)")) logout(false); }
+      onclick: function (e) { e.preventDefault(); 
+        var pend = App.ctx && App.ctx.store.get("inProgress");
+        App.ui.ask("ออกจากระบบ?", ["ข้อมูลในเครื่องนี้จะถูกล้าง ประวัติที่ทำเสร็จแล้วเก็บอยู่บนคลาวด์",
+          pend ? el("div", { class: "notice warn" }, "มีการสอบที่พักไว้ ถ้าออกจากระบบ การสอบนั้นและคำตอบที่ทำไว้จะหาย") : null], "ออกจากระบบ", true)
+          .then(function (yes) { if (yes) logout(false); });
+      }
     }, "ออกจากระบบ"));
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden" && pushTimer) push(true).catch(function () { /* ข้าม */ });

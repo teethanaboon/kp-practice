@@ -2,7 +2,7 @@
 window.App = window.App || {};
 
 App.router = (function () {
-  var keyHandler = null, cleanups = [];
+  var keyHandler = null, cleanups = [], guard = null;
   var routes = [
     { re: /^#?\/?$/, view: "home", nav: "home" },
     { re: /^#\/exam\/?$/, view: "examSetup", nav: "exam" },
@@ -24,6 +24,7 @@ App.router = (function () {
     var hash = location.hash || "#/";
     var root = document.getElementById("view");
     keyHandler = null;
+    guard = null;
     cleanups.splice(0).forEach(function (fn) { try { fn(); } catch (e) { /* ไม่ต้องทำอะไร */ } });
     root.textContent = "";
     var match = null, args = [];
@@ -50,6 +51,19 @@ App.router = (function () {
   // ฟังก์ชันที่ต้องเรียกก่อนเปลี่ยนหน้า (เช่น หยุดตัวจับเวลา)
   function onLeave(fn) { cleanups.push(fn); }
 
+  /* กันออกจากหน้าโดยไม่ถาม (ระหว่างสอบ): fn(target) ถูกเรียกเมื่อ hash เปลี่ยนไปหน้าอื่น รวมถึงปุ่มย้อนกลับ */
+  function setGuard(fn) { guard = fn ? { hash: location.hash, fn: fn } : null; }
+  function onHashChange() {
+    if (guard && location.hash !== guard.hash) {
+      var target = location.hash || "#/", g = guard;
+      try { history.replaceState(null, "", g.hash); } catch (e) { location.replace(g.hash); }
+      if (!document.querySelector(".modal")) g.fn(target);
+      return;
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
   document.addEventListener("keydown", function (e) {
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
@@ -57,7 +71,7 @@ App.router = (function () {
     if (keyHandler) keyHandler(e);
   });
 
-  return { render: render, setKeyHandler: setKeyHandler, onLeave: onLeave, addRoute: addRoute };
+  return { render: render, setKeyHandler: setKeyHandler, onLeave: onLeave, addRoute: addRoute, setGuard: setGuard, onHashChange: onHashChange };
 })();
 
 App.applySettings = function (s) {
@@ -76,6 +90,8 @@ App.start = function () {
       "ไม่พบไฟล์คลังข้อสอบ app/data/bank.js ให้รัน python tools/build_bank.py ก่อน"));
     return;
   }
-  window.addEventListener("hashchange", function () { App.router.render(); window.scrollTo(0, 0); });
+  window.addEventListener("hashchange", App.router.onHashChange);
+  var exam = store.get("inProgress");
+  if (exam && App.Exam.autoPause(exam, App.Exam.lastBeat(exam.id), Date.now())) store.set("inProgress", exam);
   App.router.render();
 };
