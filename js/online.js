@@ -337,6 +337,23 @@ App.Online = (function () {
     }
   }
 
+  // ล้างประวัติของบัญชีนี้ทั้งบนคลาวด์และในเครื่อง (หน้าข้อมูลของฉัน) — ห้ามดึงของเก่าจากคลาวด์มารวมก่อน
+  async function resetCloud() {
+    clearTimeout(pushTimer);
+    pushTimer = null;
+    suppress = true;
+    try { App.ctx.store.clearAll(); } finally { suppress = false; }
+    var r = await call("/rest/v1/user_data?on_conflict=user_id", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ user_id: session.user_id, data: App.ctx.store.exportAll(), updated_at: new Date().toISOString() })
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    await call("/rest/v1/reports?user_id=eq." + session.user_id, { method: "DELETE" });
+    App.Fixes.refresh();
+    syncState("ซิงก์แล้ว (ล้างข้อมูล)");
+  }
+
   function syncingStorage() {
     var ls = window.localStorage;
     return {
@@ -654,6 +671,7 @@ App.Online = (function () {
   }
 
   api.boot = boot;
+  api.resetCloud = resetCloud;
   api.sendReport = sendReport;
   api.deleteReport = deleteReport;
   api.imageUrl = imageUrl;

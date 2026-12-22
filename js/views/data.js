@@ -6,7 +6,13 @@ App.views.data = function (root) {
   var attempts = store.get("attempts"), qstats = store.get("qstats");
   var seen = Object.keys(qstats).length;
 
-  root.appendChild(el("h1", null, "ข้อมูลของฉัน (สำรอง / ย้ายเครื่อง)"));
+  var online = App.Online && App.Online.active;
+  root.appendChild(el("h1", null, online ? "ข้อมูลของฉัน" : "ข้อมูลของฉัน (สำรอง / ย้ายเครื่อง)"));
+  if (online) {
+    root.appendChild(el("div", { class: "notice ok" },
+      "ประวัติและความคืบหน้าซิงก์ขึ้นคลาวด์อัตโนมัติกับบัญชีนี้ (สถานะดูได้มุมขวาบน) เปิดบนมือถือหรือคอมเครื่องอื่นด้วยบัญชีเดียวกันก็เห็นข้อมูลเดียวกัน ",
+      el("strong", null, "ไม่ต้องส่งออก/นำเข้าไฟล์"), " — ส่วนด้านล่างใช้เมื่ออยากเก็บไฟล์สำรองไว้เอง หรือรวมข้อมูลจากแอปเวอร์ชันไฟล์ในเครื่อง"));
+  }
   if (!store.persistent) {
     root.appendChild(el("div", { class: "notice bad" },
       "เบราว์เซอร์นี้บันทึกข้อมูลถาวรไม่ได้ ความคืบหน้าจะหายเมื่อปิดหน้า ก่อนปิดให้กด \"ส่งออกข้อมูล\" เก็บไว้ทุกครั้ง"));
@@ -18,23 +24,26 @@ App.views.data = function (root) {
       stat(Object.keys(qstats).filter(function (k) { return qstats[k].wrong > 0 && qstats[k].streak < 2; }).length, "ข้อในสมุดข้อผิด"))));
 
   // ส่งออก
-  root.appendChild(el("h2", null, "1. ส่งออกข้อมูล"));
+  root.appendChild(el("h2", null, online ? "1. ส่งออกไฟล์สำรอง (ไม่บังคับ)" : "1. ส่งออกข้อมูล"));
   root.appendChild(el("div", { class: "card" },
-    el("p", null, "บันทึกประวัติและความคืบหน้าทั้งหมดเป็นไฟล์ .json เก็บไว้ หรือส่งไปเปิดในอีกเครื่อง (ทางไลน์/อีเมล/Google Drive)"),
+    el("p", null, online ? "บันทึกประวัติทั้งหมดเป็นไฟล์ .json เก็บไว้เอง (ข้อมูลอยู่บนคลาวด์อยู่แล้ว)"
+      : "บันทึกประวัติและความคืบหน้าทั้งหมดเป็นไฟล์ .json เก็บไว้ หรือส่งไปเปิดในอีกเครื่อง (ทางไลน์/อีเมล/Google Drive)"),
     el("div", { class: "btn-row" },
       el("button", { class: "btn primary", type: "button", onclick: doExport }, "ส่งออกข้อมูล (.json)"))));
 
   // นำเข้า
   var fileInput = el("input", { type: "file", accept: ".json,application/json", "aria-label": "เลือกไฟล์ข้อมูล" });
   var msg = el("div");
-  root.appendChild(el("h2", null, "2. นำเข้าข้อมูลจากอีกเครื่อง"));
+  root.appendChild(el("h2", null, online ? "2. นำเข้าไฟล์สำรอง" : "2. นำเข้าข้อมูลจากอีกเครื่อง"));
   root.appendChild(el("div", { class: "card" },
-    el("p", null, "เลือกไฟล์ที่ส่งออกมาจากแอปนี้ แล้วเลือกวิธีนำเข้า"),
+    el("p", null, online ? "เลือกไฟล์ที่ส่งออกจากแอป (เช่น จากแอปเวอร์ชันไฟล์ในเครื่อง) ข้อมูลที่รวมเข้ามาจะซิงก์ขึ้นคลาวด์ให้อัตโนมัติ"
+      : "เลือกไฟล์ที่ส่งออกมาจากแอปนี้ แล้วเลือกวิธีนำเข้า"),
     el("p", null, fileInput),
     el("div", { class: "btn-row" },
-      el("button", { class: "btn primary", type: "button", onclick: function () { doImport("merge"); } }, "รวมกับข้อมูลในเครื่องนี้ (แนะนำ)"),
-      el("button", { class: "btn", type: "button", onclick: function () { doImport("replace"); } }, "แทนที่ข้อมูลในเครื่องนี้ทั้งหมด")),
-    el("p", { class: "small muted" }, "\"รวม\" จะเพิ่มชุดที่ทำจากอีกเครื่องเข้ามาโดยไม่ลบของเดิม เหมาะกับการฝึกสลับระหว่างมือถือกับคอม"),
+      el("button", { class: "btn primary", type: "button", onclick: function () { doImport("merge"); } }, online ? "รวมกับข้อมูลของฉัน (แนะนำ)" : "รวมกับข้อมูลในเครื่องนี้ (แนะนำ)"),
+      online ? null : el("button", { class: "btn", type: "button", onclick: function () { doImport("replace"); } }, "แทนที่ข้อมูลในเครื่องนี้ทั้งหมด")),
+    el("p", { class: "small muted" }, online ? "\"รวม\" จะเพิ่มชุดที่ทำจากไฟล์เข้ามาโดยไม่ลบของเดิม"
+      : "\"รวม\" จะเพิ่มชุดที่ทำจากอีกเครื่องเข้ามาโดยไม่ลบของเดิม เหมาะกับการฝึกสลับระหว่างมือถือกับคอม"),
     msg));
 
   // แจ้งปัญหา
@@ -47,7 +56,8 @@ App.views.data = function (root) {
   // ล้าง
   root.appendChild(el("h2", null, "4. ล้างข้อมูล"));
   root.appendChild(el("div", { class: "card" },
-    el("p", { class: "small muted" }, "ลบประวัติและความคืบหน้าทั้งหมดในเบราว์เซอร์นี้ (ควรส่งออกเก็บไว้ก่อน)"),
+    el("p", { class: "small muted" }, online ? "ลบประวัติและความคืบหน้าทั้งหมดของบัญชีนี้ ทั้งบนคลาวด์และทุกเครื่อง (ควรส่งออกไฟล์สำรองไว้ก่อน)"
+      : "ลบประวัติและความคืบหน้าทั้งหมดในเบราว์เซอร์นี้ (ควรส่งออกเก็บไว้ก่อน)"),
     el("button", { class: "btn danger", type: "button", onclick: doClear }, "ล้างข้อมูลทั้งหมด")));
 
   function doExport() {
@@ -82,8 +92,13 @@ App.views.data = function (root) {
   }
 
   function doClear() {
-    if (!window.confirm("ล้างประวัติและความคืบหน้าทั้งหมดในเบราว์เซอร์นี้?")) return;
+    if (!window.confirm(online ? "ล้างประวัติและความคืบหน้าทั้งหมดของบัญชีนี้ (บนคลาวด์และทุกเครื่อง)?" : "ล้างประวัติและความคืบหน้าทั้งหมดในเบราว์เซอร์นี้?")) return;
     if (!window.confirm("ยืนยันอีกครั้ง: ข้อมูลจะหายถาวร (ถ้ายังไม่ได้ส่งออกไว้จะกู้คืนไม่ได้)")) return;
+    if (online && App.Online.resetCloud) {
+      App.Online.resetCloud().then(function () { App.router.render(); },
+        function (e) { show("bad", "ล้างบนคลาวด์ไม่สำเร็จ: " + e.message); });
+      return;
+    }
     store.clearAll();
     App.router.render();
   }

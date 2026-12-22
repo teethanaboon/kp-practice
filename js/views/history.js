@@ -170,6 +170,8 @@
     root.appendChild(el("fieldset", null, el("legend", null, "ระหว่างสอบ"),
       check("เปิดกระดาษทดไว้ตั้งแต่เริ่ม", s.scratchpad, function (x) { x.scratchpad = !x.scratchpad; }),
       check("เสียงเตือนเมื่อเหลือเวลา 30, 10, 5 นาที", s.sound, function (x) { x.sound = !x.sound; })));
-    root.appendChild(el("p", { class: "small muted" }, "บันทึกอัตโนมัติในเครื่องนี้ · สำรองหรือย้ายเครื่องได้ที่ ", el("a", { href: "#/data" }, "ข้อมูลของฉัน")));
+    root.appendChild(App.Online && App.Online.active
+      ? el("p", { class: "small muted" }, "บันทึกอัตโนมัติและซิงก์ขึ้นคลาวด์กับบัญชีของคุณ · ดูรายละเอียดที่ ", el("a", { href: "#/data" }, "ข้อมูลของฉัน"))
+      : el("p", { class: "small muted" }, "บันทึกอัตโนมัติในเครื่องนี้ · สำรองหรือย้ายเครื่องได้ที่ ", el("a", { href: "#/data" }, "ข้อมูลของฉัน")));
   };
 })();
