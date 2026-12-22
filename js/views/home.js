@@ -41,7 +41,7 @@ App.views.home = function (root) {
         el("div", { class: "num" }, days >= 0 ? String(days) : "–"),
         el("div", null,
           el("div", null, days > 0 ? "วันก่อนสอบ" : days === 0 ? "วันนี้วันสอบ" : "ผ่านวันสอบแล้ว"),
-          el("div", { class: "muted small" }, "สอบ" + examType.name + (examType.id === "e-exam" && !custom ? " วุฒิ" + lvName : "")),
+          el("div", { class: "muted small" }, "สอบ" + examType.name + (examType.id === "e-exam" && !custom ? " · วุฒิ " + lvName : "")),
           el("div", { class: "muted small" }, whenText))),
       el("div", { class: "small", style: "margin-top:6px" },
         "📝 สมัคร" + (examType.id === "e-exam" ? " e-Exam " : "รอบกระดาษ ") + rangeText(reg.from, reg.to) + " · " + regState),

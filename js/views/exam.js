@@ -226,12 +226,37 @@
       tick();
     }
 
+    // กล่องยืนยันของแอป (แทน window.confirm) บอกจำนวนข้อที่ยังไม่ได้ตอบ/ทำเครื่องหมาย และพาไปข้อนั้นได้
     function submitAsk() {
       var x = App.Exam.summary(s);
-      var msg = "ส่งคำตอบเลยไหม?";
-      if (x.unanswered) msg += "\n- ยังไม่ได้ตอบ " + x.unanswered + " ข้อ";
-      if (x.flagged) msg += "\n- ทำเครื่องหมายไว้ " + x.flagged + " ข้อ";
-      if (window.confirm(msg)) finish(false);
+      var firstBlank = -1, firstFlag = -1;
+      qs.forEach(function (qq, i) {
+        if (firstBlank < 0 && s.answers[qq.id] === undefined) firstBlank = i;
+        if (firstFlag < 0 && s.flagged[qq.id]) firstFlag = i;
+      });
+      var rem = s.endAt ? App.Timer.remainingSec(s.endAt, Date.now()) : null;
+      App.ui.modal({
+        title: "ส่งคำตอบ?",
+        body: [
+          el("div", { class: "grid cols-3 stats", style: "margin:8px 0" },
+            el("div", { class: "stat" }, el("div", { class: "num" }, String(x.answered)), el("div", { class: "lbl" }, "ตอบแล้ว")),
+            el("div", { class: "stat" + (x.unanswered ? " bad-text" : "") }, el("div", { class: "num" }, String(x.unanswered)), el("div", { class: "lbl" }, "ยังไม่ได้ตอบ")),
+            el("div", { class: "stat" }, el("div", { class: "num" }, String(x.flagged)), el("div", { class: "lbl" }, "ทำเครื่องหมาย"))),
+          x.unanswered ? el("div", { class: "notice warn" }, "ยังไม่ได้ตอบ " + x.unanswered + " จาก " + x.total + " ข้อ — ข้อที่ไม่ตอบจะได้ 0 คะแนน (ไม่หักคะแนนข้อผิด เดาได้)")
+            : el("div", { class: "notice ok" }, "ตอบครบทุกข้อแล้ว"),
+          rem !== null ? el("p", { class: "small muted" }, "เวลาเหลือ " + App.Timer.format(rem) + " · ส่งแล้วแก้คำตอบไม่ได้") : el("p", { class: "small muted" }, "ส่งแล้วแก้คำตอบไม่ได้")
+        ],
+        buttons: [
+          { text: "ส่งคำตอบ", primary: true, value: "submit" },
+          firstBlank >= 0 ? { text: "ไปข้อที่ยังไม่ตอบ (ข้อ " + (firstBlank + 1) + ")", value: "blank" } : null,
+          firstFlag >= 0 ? { text: "ไปข้อที่ทำเครื่องหมาย (ข้อ " + (firstFlag + 1) + ")", value: "flag" } : null,
+          { text: "กลับไปทำต่อ", value: "cancel" }
+        ]
+      }).then(function (v) {
+        if (v === "submit") finish(false);
+        else if (v === "blank") go(firstBlank);
+        else if (v === "flag") go(firstFlag);
+      });
     }
 
     function finish(timeUp) {

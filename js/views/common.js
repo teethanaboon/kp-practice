@@ -263,12 +263,40 @@ App.ui = (function () {
       el("span", { class: "small nowrap" }, correct + "/" + total + " (" + p + "%)"));
   }
 
+  /* กล่องโต้ตอบของแอป (แทน window.confirm) opts: {title, body: node|[nodes], buttons: [{text, value, primary, danger}]}
+     คืน Promise<value> (กด Esc หรือพื้นหลัง = "cancel") */
+  function modal(opts) {
+    return new Promise(function (resolve) {
+      var prevFocus = document.activeElement;
+      var box = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": opts.title || "" });
+      var btns = (opts.buttons || [{ text: "ตกลง", value: "ok", primary: true }]).filter(Boolean).map(function (b) {
+        return el("button", { type: "button", class: "btn" + (b.primary ? " primary" : "") + (b.danger ? " danger" : ""),
+          onclick: function () { close(b.value); } }, b.text);
+      });
+      box.appendChild(el("div", { class: "modal-card" },
+        opts.title ? el("h2", { style: "margin-top:0" }, opts.title) : null,
+        el("div", null, opts.body),
+        el("div", { class: "btn-row modal-buttons" }, btns)));
+      function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close("cancel"); } }
+      function close(v) {
+        box.remove();
+        document.removeEventListener("keydown", onKey, true);
+        if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) { /* ข้าม */ }
+        resolve(v);
+      }
+      box.addEventListener("click", function (e) { if (e.target === box) close("cancel"); });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(box);
+      if (btns[0]) btns[0].focus();
+    });
+  }
+
   function setTitle(t) { document.title = (t ? t + " · " : "") + "ข้อสอบ ก.พ. ภาค ก"; }
 
   return {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, choiceList: choiceList,
     originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
-    openLightbox: openLightbox, setTitle: setTitle, reportTools: reportTools,
+    openLightbox: openLightbox, setTitle: setTitle, modal: modal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName
   };
 })();

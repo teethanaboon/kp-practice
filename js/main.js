@@ -53,6 +53,7 @@ App.router = (function () {
   document.addEventListener("keydown", function (e) {
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (document.querySelector(".modal")) return;  // มีกล่องโต้ตอบเปิดอยู่ ไม่ส่งคีย์ลัดไปที่หน้า
     if (keyHandler) keyHandler(e);
   });
 

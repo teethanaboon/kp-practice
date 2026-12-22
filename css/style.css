@@ -330,3 +330,9 @@ html[data-theme="dark"] .admin-list .w { color: #f0c36d; }
 .online-me td { background: var(--primary-soft); font-weight: 600; }
 .online-emojis { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .online-emojis .btn { font-size: 1.2em; padding: 4px 8px; }
+
+/* กล่องโต้ตอบของแอป (App.ui.modal) */
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(20, 24, 33, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-card { background: var(--surface); border-radius: var(--radius); box-shadow: 0 10px 40px rgba(0,0,0,.25); max-width: 520px; width: 100%; padding: 20px; max-height: 90vh; overflow: auto; }
+.modal-buttons { justify-content: flex-end; margin-bottom: 0; }
+.bad-text .num { color: var(--bad); }
