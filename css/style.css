@@ -25,12 +25,18 @@
 html[data-font="large"] { --fs: 19px; --fs-stem: 21px; }
 html[data-font="xlarge"] { --fs: 21px; --fs-stem: 24px; }
 
+/* Leelawadee UI วาด ≮ ≯ เป็นเครื่องหมายกับขีดแยกกัน (อ่านเป็น >/ ได้) จึงใช้ฟอนต์สัญลักษณ์ในเครื่องเฉพาะตัวเหล่านี้ */
+@font-face {
+  font-family: "MathNeg";
+  src: local("Segoe UI Symbol"), local("SegoeUISymbol"), local("Cambria Math"), local("STIX Two Math"), local("STIXTwoMath-Regular"), local("STIXGeneral"), local("STIXGeneral-Regular"), local("Noto Sans Math"), local("Noto Sans Symbols");
+  unicode-range: U+2260, U+226E-2271;
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: "Leelawadee UI", "Tahoma", "Noto Sans Thai", sans-serif;
+  font-family: "MathNeg", "Leelawadee UI", "Tahoma", "Noto Sans Thai", sans-serif;
   font-size: var(--fs);
   line-height: 1.7;
   -webkit-text-size-adjust: 100%;
