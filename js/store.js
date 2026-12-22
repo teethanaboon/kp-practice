@@ -136,6 +136,13 @@ App.Store = (function () {
       return true;
     }
 
+    // ยกเลิกการสอบที่ค้างอยู่ และจำ id ไว้ ไม่ให้การซิงก์ดึงกลับมา
+    function dropProgress() {
+      var s = get("inProgress");
+      if (s && s.id) update("deletedAttempts", function (m) { m[s.id] = Date.now(); return m; });
+      set("inProgress", null);
+    }
+
     function exportAll() {
       var data = {};
       KEYS.forEach(function (k) { data[k] = get(k); });
@@ -173,7 +180,7 @@ App.Store = (function () {
 
     /* รวมข้อมูลจากอีกเครื่องเข้ากับเครื่องนี้ (ไม่ลบของเดิม)
        attempts/reports: รวมโดยไม่ซ้ำ id/เวลา (ยกเว้น attempts ที่เครื่องใดเครื่องหนึ่งลบแล้ว), qstats/flashcards: ใช้รายการที่อัปเดตล่าสุดต่อข้อ,
-       verifiedOverrides: รวมกัน, settings/inProgress/practice: คงของเครื่องนี้ */
+       verifiedOverrides: รวมกัน, inProgress: ดู App.Exam.mergeProgress, settings/practice: คงของเครื่องนี้ */
     function mergeImport(obj) {
       var v = validateImport(obj);
       if (!v.ok) return v;
@@ -188,6 +195,11 @@ App.Store = (function () {
         list.sort(function (x, y) { return (x.finishedAt || 0) - (y.finishedAt || 0); });
         return list;
       });
+      if (App.Exam && App.Exam.mergeProgress) {
+        var mine = get("inProgress");
+        var best = App.Exam.mergeProgress(mine, d.inProgress, get("attempts"), gone, App.state && App.state.liveExam);
+        if (best !== mine) set("inProgress", best);
+      }
       if (Array.isArray(d.reports)) update("reports", function (list) {
         var key = function (r) { return r.qid + "|" + r.at; };
         var seen = {};
@@ -220,7 +232,7 @@ App.Store = (function () {
 
     return {
       persistent: ok, get: get, set: set, update: update, recordAnswers: recordAnswers,
-      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt,
+      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt, dropProgress: dropProgress,
       exportAll: exportAll, validateImport: validateImport, importAll: importAll, mergeImport: mergeImport, clearAll: clearAll
     };
   }

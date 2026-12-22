@@ -92,6 +92,6 @@ App.start = function () {
   }
   window.addEventListener("hashchange", App.router.onHashChange);
   var exam = store.get("inProgress");
-  if (exam && App.Exam.autoPause(exam, App.Exam.lastBeat(exam.id), Date.now())) store.set("inProgress", exam);
+  if (exam && (!exam.owner || exam.owner === App.Exam.device()) && App.Exam.autoPause(exam, App.Exam.lastBeat(exam.id), Date.now())) store.set("inProgress", exam);
   App.router.render();
 };

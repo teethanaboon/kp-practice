@@ -252,6 +252,33 @@ App.Online = (function () {
     return false;
   }
 
+  /* การสอบค้างเปลี่ยนจากการซิงก์ (ทำต่อ/ส่ง/ยกเลิกที่เครื่องอื่น) → วาดหน้าใหม่ และหยุดหน้าสอบของเครื่องนี้ถ้าถูกรับไปแล้ว */
+  function examKey(s) { return s ? [s.id, s.seq, s.savedAt, s.pausedAt].join("|") : ""; }
+  function afterPull(before) {
+    var now = App.ctx.store.get("inProgress");
+    if (examKey(before) === examKey(now)) return;
+    var live = App.state && App.state.liveExam;
+    if (live) {
+      if (now && now.id === live && now.owner === App.Exam.device()) return;
+      App.ui.closeModal();
+      App.router.render();
+    } else if (/^(#\/?|#\/exam(\/run)?\/?)?$/.test(location.hash) && !document.querySelector(".modal")) App.router.render();
+  }
+  // ดึงข้อมูลล่าสุดจากคลาวด์ (ตอนกลับมาเปิดหน้า หรือก่อนกดทำต่อ)
+  var lastPull = 0;
+  async function refresh(force) {
+    if (!api.active || !App.ctx || (!force && Date.now() - lastPull < 15000)) return;
+    lastPull = Date.now();
+    var before = App.ctx.store.get("inProgress");
+    try { await pullInto(App.ctx.store); afterPull(before); } catch (e) { /* ออฟไลน์: ใช้ของในเครื่อง */ }
+  }
+  function syncNow() { clearTimeout(pushTimer); return push(false).catch(function () { /* จัดการใน push */ }); }
+  // ส่งให้เสร็จจริงก่อนออกจากระบบ (โยน error ถ้าไม่สำเร็จ)
+  async function flush() {
+    for (var i = 0; i < 40 && pushing; i++) await new Promise(function (r) { setTimeout(r, 250); });
+    await push(true);
+  }
+
   function schedulePush(delay) {
     if (suppress || !api.active) return;
     syncState("รอซิงก์…");
@@ -265,13 +292,17 @@ App.Online = (function () {
     clearTimeout(pushTimer);
     try {
       syncState("กำลังซิงก์…");
+      var before = App.ctx.store.get("inProgress");
       await pullInto(App.ctx.store); // รวมของที่เครื่องอื่นส่งขึ้นมาก่อน แล้วค่อยส่งของรวม
+      lastPull = Date.now();
+      afterPull(before);
       await syncReports(App.ctx.store);
       var body = { user_id: session.user_id, data: App.ctx.store.exportAll(), updated_at: new Date().toISOString() };
+      var payload = JSON.stringify(body);
       var r = await call("/rest/v1/user_data?on_conflict=user_id", {
-        method: "POST", keepalive: !!final,
+        method: "POST", keepalive: !!final && payload.length < 20000, // เบราว์เซอร์จำกัด keepalive ที่ 64 KB
         headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify(body)
+        body: payload
       });
       if (!r.ok) throw new Error("HTTP " + r.status);
       syncState("ซิงก์แล้ว " + new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }));
@@ -388,12 +419,19 @@ App.Online = (function () {
       onclick: function (e) { e.preventDefault(); 
         var pend = App.ctx && App.ctx.store.get("inProgress");
         App.ui.ask("ออกจากระบบ?", ["ข้อมูลในเครื่องนี้จะถูกล้าง ประวัติที่ทำเสร็จแล้วเก็บอยู่บนคลาวด์",
-          pend ? el("div", { class: "notice warn" }, "มีการสอบที่พักไว้ ถ้าออกจากระบบ การสอบนั้นและคำตอบที่ทำไว้จะหาย") : null], "ออกจากระบบ", true)
-          .then(function (yes) { if (yes) logout(false); });
+          pend ? el("div", { class: "notice ok" }, "การสอบที่พักไว้เก็บบนคลาวด์แล้ว ล็อกอินกลับมาทำต่อได้") : null], "ออกจากระบบ", true)
+          .then(async function (yes) {
+            if (!yes) return;
+            try { await flush(); } catch (err) {
+              if (!await App.ui.ask("ซิงก์ไม่สำเร็จ", "ข้อมูลล่าสุดยังไม่ขึ้นคลาวด์ ถ้าออกตอนนี้ส่วนที่ยังไม่ซิงก์จะหาย", "ออกจากระบบเลย", true)) return;
+            }
+            logout(true);
+          });
       }
     }, "ออกจากระบบ"));
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "hidden" && pushTimer) push(true).catch(function () { /* ข้าม */ });
+      if (document.visibilityState === "visible") { refresh(false); return; }
+      if (pushTimer) push(true).catch(function () { /* ข้าม */ });
     });
   }
 
@@ -692,6 +730,8 @@ App.Online = (function () {
 
   api.boot = boot;
   api.resetCloud = resetCloud;
+  api.refresh = refresh;
+  api.syncNow = syncNow;
   api.overwriteCloud = overwriteCloud;
   api.sendReport = sendReport;
   api.deleteReport = deleteReport;

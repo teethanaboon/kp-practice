@@ -6,17 +6,39 @@
 
   function subjectsOf() { return App.CONFIG.subjects; }
 
+  function online() { return !!(App.Online && App.Online.active); }
+  function whereText() {
+    return online() ? "การสอบที่พักไว้ซิงก์ขึ้นคลาวด์ ทำต่อที่เครื่องอื่นได้ โดยล็อกอินบัญชีเดียวกัน"
+      : "การสอบที่พักไว้เก็บในเครื่องนี้เท่านั้น ต้องกลับมาทำต่อที่เครื่องและเบราว์เซอร์เดิม";
+  }
   function pendingNotice(cur, extra) {
+    cur = App.Exam.settle(cur, App.Exam.device());
     var sm = App.Exam.summary(cur), rem = App.Exam.remaining(cur, Date.now());
     return el("div", { class: "notice ok" },
       el("strong", null, (cur.pausedAt ? "⏸ พักไว้: " : "") + (cur.mode === "round" ? "ข้อสอบรายรอบที่ยังทำไม่จบ " : "การสอบเสมือนจริงที่ยังไม่ส่ง ")),
       "(ตอบแล้ว " + sm.answered + "/" + sm.total + " ข้อ" +
         (rem !== null ? " · เวลาเหลือ " + App.Timer.format(rem) + (cur.pausedAt ? " หยุดนับอยู่" : "") : "") + ") ",
-      el("button", { class: "btn primary", type: "button", style: "margin-left:8px", onclick: resumeExam }, "ทำต่อ"), extra || null);
+      el("button", { class: "btn primary", type: "button", style: "margin-left:8px", onclick: resumeExam }, "ทำต่อ"), extra || null,
+      cur.elsewhere ? el("div", { class: "small muted" }, "ทำค้างไว้ที่อีกเครื่อง · บันทึกล่าสุด " + App.util.thaiDateTime(App.Exam.savedOf(cur))) : null);
   }
-  function resumeExam() {
-    var store = App.ctx.store, s = store.get("inProgress");
-    if (s && s.pausedAt) store.set("inProgress", App.Exam.resume(s, Date.now()));
+  var resuming = false;
+  async function resumeExam() {
+    if (resuming) return;
+    resuming = true;
+    try { await doResume(); } finally { resuming = false; }
+  }
+  async function doResume() {
+    var store = App.ctx.store, dev = App.Exam.device();
+    // ดึงล่าสุดก่อน เผื่อทำต่อที่เครื่องอื่นไปแล้ว (เน็ตช้า/ไม่มีเน็ต ไม่รอเกิน 6 วินาที)
+    if (online()) await Promise.race([App.Online.refresh(true), new Promise(function (r) { setTimeout(r, 6000); })]);
+    var s = App.Exam.settle(store.get("inProgress"), dev);
+    if (!s) { App.router.render(); return; }
+    if (s.running && Date.now() - App.Exam.savedOf(s) < 3 * 60000 &&
+      !await App.ui.ask("ย้ายมาทำต่อที่เครื่องนี้?", "การสอบนี้เพิ่งเปิดทำอยู่ที่อีกเครื่อง ถ้าทำต่อที่นี่ เครื่องเดิมจะหยุดเอง คำตอบที่ซิงก์แล้วมาครบ", "ทำต่อที่เครื่องนี้")) return;
+    s = App.Exam.claim(App.Exam.resume(s, Date.now()), dev, Date.now());
+    store.set("inProgress", s);
+    App.Exam.beat(s.id, Date.now());
+    if (online()) App.Online.syncNow();
     if (location.hash === "#/exam/run") App.router.render(); else location.hash = "#/exam/run";
   }
   App.views.examPendingNotice = pendingNotice;
@@ -33,7 +55,7 @@
       root.appendChild(pendingNotice(cur,
         el("button", { class: "btn danger", type: "button", style: "margin-left:8px", onclick: async function () {
           if (!await ui.ask("ยกเลิกการสอบที่ค้างอยู่?", "คำตอบที่ทำไว้จะหายและไม่บันทึกเป็นประวัติ", "ยกเลิกการสอบนี้", true)) return;
-          store.set("inProgress", null); App.router.render();
+          store.dropProgress(); App.router.render();
         } }, "ยกเลิกชุดนี้")));
     }
 
@@ -44,7 +66,7 @@
         subjectsOf().map(function (s) { return s.short + " " + s.passPct[settings.level] + "%"; }).join(" · ") +
         " (ต้องผ่านทุกวิชา) · เปลี่ยนวุฒิได้ที่หน้าแรกหรือ ", el("a", { href: "#/settings" }, "ตั้งค่า")),
       el("ul", { class: "small" },
-        el("li", null, "ระหว่างสอบเมนูจะถูกซ่อน กด \"⏸ พักสอบ\" เพื่อออกได้ เวลาจะหยุดและคำตอบไม่หาย กลับมากดทำต่อเมื่อไรจึงนับเวลาต่อ (ปิดแท็บหรือรีเฟรชก็พักให้อัตโนมัติ)"),
+        el("li", null, "ระหว่างสอบเมนูจะถูกซ่อน กด \"⏸ พักสอบ\" เพื่อออกได้ เวลาจะหยุดและคำตอบไม่หาย กลับมากดทำต่อเมื่อไรจึงนับเวลาต่อ (ปิดแท็บหรือรีเฟรชก็พักให้อัตโนมัติ)" + (online() ? " และย้ายไปทำต่อเครื่องอื่นได้" : "")),
         el("li", null, "หมดเวลาแล้วส่งอัตโนมัติ · ในสนามจริงพักไม่ได้ ถ้าอยากซ้อมให้เหมือนจริงควรทำรวดเดียว"),
         el("li", null, "ไม่เฉลยระหว่างสอบ ดูเฉลยได้หลังส่ง"),
         el("li", null, "คีย์ลัด: 1–5 เลือกตัวเลือก · ← → เปลี่ยนข้อ · F ทำเครื่องหมาย"),
@@ -103,7 +125,8 @@
         if (cur && cur.questionIds && cur.questionIds.length &&
           !await ui.ask("เริ่มชุดใหม่?", "มีการสอบที่ค้างอยู่ ถ้าเริ่มชุดใหม่ ชุดเดิมและคำตอบที่ทำไว้จะถูกยกเลิก", "เริ่มชุดใหม่", true)) return;
         var st = App.Exam.createMock(bank.questions, App.CONFIG, { origins: settings.mockOrigins, attempts: store.get("attempts") });
-        store.set("inProgress", st);
+        store.dropProgress();
+        store.set("inProgress", App.Exam.claim(st, App.Exam.device(), Date.now()));
         App.state.scratch = "";
         location.hash = "#/exam/run";
       } }, "เริ่มสอบ (3 ชั่วโมง)"),
@@ -114,7 +137,7 @@
   /* ---------- หน้าทำข้อสอบ (ใช้ทั้งสอบเสมือนจริงและรายรอบ) ---------- */
   App.views.examRun = function (root) {
     var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
-    var s = store.get("inProgress");
+    var s = App.Exam.settle(store.get("inProgress"), App.Exam.device());
     var settings = store.get("settings");
     ui.setTitle(s && s.mode === "round" ? "ข้อสอบจริงรายรอบ" : "กำลังสอบ");
     if (!s || !s.questionIds || !s.questionIds.length) {
@@ -127,10 +150,13 @@
       ui.setTitle("พักสอบ");
       root.appendChild(el("div", { class: "card pause-card" },
         el("h1", null, "⏸ พักสอบอยู่"),
-        s.autoPaused ? el("p", { class: "notice warn" }, "หน้าสอบถูกปิดหรือรีเฟรช ระบบจึงพักสอบและหยุดเวลาให้อัตโนมัติ") : null,
+        s.elsewhere ? el("p", { class: "notice warn" }, (s.running ? "การสอบนี้เปิดทำอยู่ที่อีกเครื่อง" : "การสอบนี้พักไว้ที่อีกเครื่อง") +
+          " (บันทึกล่าสุด " + App.util.thaiDateTime(App.Exam.savedOf(s)) + ") กดทำต่อเพื่อย้ายมาทำที่เครื่องนี้")
+          : s.autoPaused ? el("p", { class: "notice warn" }, "หน้าสอบถูกปิดหรือรีเฟรช ระบบจึงพักสอบและหยุดเวลาให้อัตโนมัติ") : null,
         prem !== null ? el("div", { class: "pause-time" }, App.Timer.format(prem)) : null,
         prem !== null ? el("p", { class: "muted" }, "เวลาเหลือ · หยุดนับอยู่") : null,
-        el("p", null, "ตอบแล้ว " + ps.answered + "/" + ps.total + " ข้อ · คำตอบทั้งหมดยังอยู่ครบในเครื่องนี้"),
+        el("p", null, "ตอบแล้ว " + ps.answered + "/" + ps.total + " ข้อ · คำตอบยังอยู่ครบ"),
+        el("p", { class: "small muted" }, whereText()),
         el("div", { class: "btn-row" },
           el("button", { class: "btn primary", type: "button", onclick: resumeExam }, prem !== null ? "ทำต่อ (เริ่มนับเวลาต่อ)" : "ทำต่อ"),
           el("a", { class: "btn", href: "#/" }, "หน้าแรก"))));
@@ -139,7 +165,7 @@
 
     s.answers = s.answers || {}; s.flagged = s.flagged || {}; s.warned = s.warned || {};
     var qs = s.questionIds.map(bank.get).filter(Boolean);  // ข้อที่หายจากคลังข้ามเงียบ ๆ
-    if (!qs.length) { store.set("inProgress", null); location.hash = "#/exam"; return; }
+    if (!qs.length) { store.dropProgress(); location.hash = "#/exam"; return; }
     s.current = Math.max(0, Math.min(s.current || 0, qs.length - 1));
 
     if (App.Timer.isTimeUp(s.endAt, Date.now())) { finish(true); return; }
@@ -149,9 +175,13 @@
     App.router.onLeave(function () { document.body.classList.remove("in-exam"); });
     App.router.setGuard(pauseAsk);
     App.Exam.beat(s.id, Date.now());
+    App.state.liveExam = s.id;
+    App.router.onLeave(function () { App.state.liveExam = null; });
     var done = false;
 
-    function save() { store.set("inProgress", s); }
+    function save() { s.savedAt = Date.now(); store.set("inProgress", s); }
+    // บันทึกเป็นระยะแม้ไม่ได้กดอะไร ให้เวลาที่ซิงก์ไปเครื่องอื่นตรง และรู้ว่ามีเครื่องอื่นรับไปทำต่อหรือยัง
+    function keepAlive(now) { App.Exam.beat(s.id, now); if (now - App.Exam.savedOf(s) > 90000) save(); }
     function rerender() { save(); App.router.render(); }
     function go(i) { s.current = Math.max(0, Math.min(qs.length - 1, i)); rerender(); window.scrollTo(0, 0); }
 
@@ -240,13 +270,14 @@
     // ตัวจับเวลา: อ่านเวลาจาก endAt ทุกวินาที (ไม่สะสม tick)
     var iv;
     var leaving = function () { App.Exam.beat(s.id, Date.now()); };
+    var idle = function () { keepAlive(Date.now()); };
     window.addEventListener("pagehide", leaving);
     App.router.onLeave(function () { clearInterval(iv); window.removeEventListener("pagehide", leaving); });
-    if (!s.endAt) iv = setInterval(leaving, 1000);
+    if (!s.endAt) iv = setInterval(idle, 1000);
     else {
       var tick = function () {
         var now = Date.now();
-        App.Exam.beat(s.id, now);
+        keepAlive(now);
         var rem = App.Timer.remainingSec(s.endAt, now);
         timerEl.textContent = App.Timer.format(rem);
         timerEl.classList.toggle("low", rem <= 5 * 60);
@@ -272,13 +303,14 @@
         body: [
           el("div", { class: "notice ok" }, "คำตอบที่ทำไว้ " + x.answered + " ข้อไม่หาย" + (s.endAt ? " และเวลาจะหยุดนับ" : "")),
           el("p", null, "กลับมากด \"ทำต่อ\" ได้ที่หน้าแรกหรือหน้าสอบเสมือนจริง" + (s.endAt ? " เวลาจะเริ่มนับต่อจากเดิม" : "")),
-          el("p", { class: "small muted" }, "การสอบที่พักไว้เก็บในเครื่องนี้เท่านั้น ต้องกลับมาทำต่อที่เครื่องและเบราว์เซอร์เดิม")
+          el("p", { class: "small muted" }, whereText())
         ],
         buttons: [{ text: "พักสอบและออก", value: "pause" }, { text: "ทำข้อสอบต่อ", value: "cancel", primary: true, focus: true }]
       }).then(function (v) {
         if (v !== "pause" || done) return;
         App.Exam.pause(s, Date.now());
         save();
+        if (online()) App.Online.syncNow();   // ส่งขึ้นคลาวด์ทันที เผื่อไปทำต่อเครื่องอื่นเลย
         App.router.setGuard(null);
         location.hash = target === "#/exam/run" ? "#/exam" : target;
       });
@@ -324,6 +356,7 @@
       App.router.setGuard(null);
       var now = Date.now();
       var attempt = App.Exam.buildAttempt(s, qs, now, settings.level, App.CONFIG, timeUp);
+      if (store.findAttempt(attempt.id)) attempt.id = App.util.uid(s.mode);  // ชุดเดียวกันถูกส่งจากอีกเครื่องไปแล้ว
       store.addAttempt(attempt);
       store.recordAnswers(qs, s.answers, now);
       store.set("inProgress", null);
@@ -385,7 +418,8 @@
               var cur = store.get("inProgress");
               if (cur && cur.questionIds && cur.questionIds.length &&
                 !await ui.ask("เริ่มชุดใหม่?", "มีการสอบที่ค้างอยู่ ถ้าเริ่มชุดนี้ ชุดเดิมและคำตอบที่ทำไว้จะถูกยกเลิก", "เริ่มชุดใหม่", true)) return;
-              store.set("inProgress", App.Exam.createRound(bank.questions, x.set_id, timed, App.CONFIG));
+              store.dropProgress();
+              store.set("inProgress", App.Exam.claim(App.Exam.createRound(bank.questions, x.set_id, timed, App.CONFIG), App.Exam.device(), Date.now()));
               App.state.scratch = "";
               location.hash = "#/exam/run";
             } }, "เริ่ม" + (timed && nKey ? " (" + App.Exam.roundDurationMin(nKey, App.CONFIG.targetSecPerQuestion) + " นาที)" : ""))));

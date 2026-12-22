@@ -2,7 +2,8 @@
    สถานะสอบที่ยังไม่ส่ง (เก็บใน storage key "inProgress"):
    {id, mode:"mock"|"round", setId, startedAt, endAt (ms หรือ null = ไม่จับเวลา), durationMin,
     questionIds, answers:{qid:n}, flagged:{qid:true}, current, warned:{30:true,...}, shortfalls, origins,
-    pausedAt (ms เมื่อพักอยู่), pausedMs (เวลาพักสะสม), pauseCount, autoPaused} */
+    pausedAt (ms เมื่อพักอยู่), pausedMs (เวลาพักสะสม), pauseCount, autoPaused,
+    owner (รหัสเครื่องที่ถือการสอบอยู่), seq (เพิ่มทุกครั้งที่มีเครื่องกดทำต่อ), savedAt} ใช้ย้ายไปทำต่อเครื่องอื่น */
 window.App = window.App || {};
 
 App.Timer = (function () {
@@ -161,6 +162,50 @@ App.Exam = (function () {
     return true;
   }
 
+  /* ---------- ย้ายการสอบข้ามเครื่อง ----------
+     เครื่องที่กด "ทำต่อ" ได้เป็นเจ้าของ (owner) และ seq + 1 เวลารวมข้อมูลซิงก์ seq มากกว่าชนะเสมอ เครื่องเดิมจึงหยุดเอง */
+  function device() {
+    var k = ((App.CONFIG && App.CONFIG.storagePrefix) || "") + "device";
+    try {
+      var v = window.localStorage.getItem(k);
+      if (!v) { v = App.util.uid("dev"); window.localStorage.setItem(k, v); }
+      return v;
+    } catch (e) { return "local"; }
+  }
+  function seqOf(s) { return (s && s.seq) || 0; }
+  function savedOf(s) { return (s && (s.savedAt || s.startedAt)) || 0; }
+  function claim(state, dev, now) {
+    state.owner = dev; state.seq = seqOf(state) + 1; state.savedAt = now;
+    delete state.elsewhere; delete state.running;
+    return state;
+  }
+  /* มุมมองของเครื่องนี้: การสอบที่อีกเครื่องถืออยู่แสดงเป็น "พักไว้" ตั้งแต่บันทึกล่าสุด (คืนสำเนา ไม่แก้ของเดิม)
+     elsewhere = เครื่องอื่นถืออยู่, running = เครื่องนั้นยังไม่ได้กดพัก */
+  function settle(state, dev) {
+    if (!state || !state.owner || state.owner === dev) return state;
+    var c = Object.assign({}, state, { elsewhere: true });
+    if (!c.pausedAt) { pause(c, savedOf(state), true); c.running = true; }
+    return c;
+  }
+  /* รวมการสอบค้างของเครื่องนี้กับที่ซิงก์มา คืนอันที่ควรใช้ (หรือ null)
+     ข้ามชุดที่ส่ง/ยกเลิกไปแล้ว · liveId = ชุดที่กำลังทำอยู่บนจอเครื่องนี้ */
+  function mergeProgress(local, remote, attempts, gone, liveId) {
+    var closed = function (s) {
+      return !!(gone || {})[s.id] || (attempts || []).some(function (a) {
+        return a.id === s.id && (a.examSeq === undefined || a.examSeq >= seqOf(s));
+      });
+    };
+    var ok = function (s) { return !!s && typeof s === "object" && !!s.id && Array.isArray(s.questionIds) && s.questionIds.length > 0 && !closed(s); };
+    var l = ok(local) ? local : null, r = ok(remote) ? remote : null;
+    if (!l || !r) return l || r;
+    if (l.id === r.id) {
+      if (seqOf(l) !== seqOf(r)) return seqOf(l) > seqOf(r) ? l : r;
+      return savedOf(r) > savedOf(l) ? r : l;
+    }
+    if (liveId && l.id === liveId) return l;
+    return savedOf(r) > savedOf(l) ? r : l;
+  }
+
   /* สร้างผลการสอบจากสถานะ (questions = ข้อที่ยังหาเจอในคลัง) */
   function buildAttempt(state, questions, now, level, config, timeUp) {
     var finishedAt = now;
@@ -177,7 +222,7 @@ App.Exam = (function () {
       id: state.id, mode: state.mode, setId: state.setId || null,
       startedAt: state.startedAt, finishedAt: finishedAt,
       durationSec: Math.max(0, Math.round((finishedAt - state.startedAt - (state.pausedMs || 0)) / 1000)),
-      pauseCount: state.pauseCount || 0, pausedSec: Math.round((state.pausedMs || 0) / 1000),
+      examSeq: seqOf(state), pauseCount: state.pauseCount || 0, pausedSec: Math.round((state.pausedMs || 0) / 1000),
       timeLimitMin: state.durationMin || null, timeUp: !!timeUp,
       level: level, questionIds: questions.map(function (q) { return q.id; }), answers: state.answers,
       flagged: Object.keys(state.flagged || {}), shortfalls: state.shortfalls || [],
@@ -189,6 +234,7 @@ App.Exam = (function () {
     recentIds: recentIds, avoidLevels: avoidLevels, checkPool: checkPool, createMock: createMock, roundDurationMin: roundDurationMin,
     roundQuestions: roundQuestions, createRound: createRound, setAnswer: setAnswer, clearAnswer: clearAnswer,
     toggleFlag: toggleFlag, summary: summary, buildAttempt: buildAttempt,
-    pause: pause, resume: resume, remaining: remaining, beat: beat, lastBeat: lastBeat, autoPause: autoPause
+    pause: pause, resume: resume, remaining: remaining, beat: beat, lastBeat: lastBeat, autoPause: autoPause,
+    device: device, claim: claim, settle: settle, savedOf: savedOf, mergeProgress: mergeProgress
   };
 })();
