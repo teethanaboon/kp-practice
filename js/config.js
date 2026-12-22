@@ -68,8 +68,7 @@ App.CONFIG = {
     { subject: "english", id: "en_vocab", name: "คำศัพท์สำนวน", n: 5, topics: ["vocabulary"] },
     { subject: "english", id: "en_grammar", name: "โครงสร้างประโยค", n: 5, topics: ["grammar", "error_identification"] },
     { subject: "english", id: "en_reading", name: "อ่านและทำความเข้าใจเนื้อเรื่อง", n: 10, topics: ["reading"] },
-    { subject: "good_civil_servant", id: "law_criminal", name: "ประมวลกฎหมายอาญา (ความผิดต่อตำแหน่งหน้าที่ราชการ)", n: 2,
-      re: "ประมวลกฎหมายอาญา|ความผิดต่อตำแหน่งหน้าที|ปฏิบัติหน้าที่โดยมิชอบ|“ทุจริต”|เจ้าพนักงาน[^\\n]{0,60}(ทุจริต|เบียดบัง|ละเว้น|เรียก|สินบน|ปลอม|ดวงตรา|ยักยอก|เอกสาร|ทำให้งาน)|ความผิดอาญา|มีความผิดฐาน|ความผิดฐานใด|ความผิดใดมีอัตราโทษ" },
+    { subject: "good_civil_servant", id: "law_criminal", name: "ประมวลกฎหมายอาญา (ความผิดต่อตำแหน่งหน้าที่ราชการ)", n: 2, topics: ["other_law"] },
     { subject: "good_civil_servant", id: "law_admin", name: "พ.ร.บ. ระเบียบบริหารราชการแผ่นดิน 2534", n: 6, topics: ["state_admin_act"] },
     { subject: "good_civil_servant", id: "law_governance", name: "พ.ร.ฎ. บริหารกิจการบ้านเมืองที่ดี 2546", n: 6, topics: ["good_governance_decree"] },
     { subject: "good_civil_servant", id: "law_procedure", name: "พ.ร.บ. วิธีปฏิบัติราชการทางปกครอง 2539", n: 6, topics: ["admin_procedure_act"] },
@@ -115,7 +114,7 @@ App.TOPICS = {
     { id: "tort_liability_act", name: "พ.ร.บ.ความรับผิดทางละเมิดของเจ้าหน้าที่" },
     { id: "ethics_standards_act", name: "พ.ร.บ.มาตรฐานทางจริยธรรม" },
     { id: "civil_servant_conduct", name: "การเป็นข้าราชการที่ดี" },
-    { id: "other_law", name: "กฎหมายอื่น ๆ" }
+    { id: "other_law", name: "ประมวลกฎหมายอาญา (ความผิดต่อตำแหน่งหน้าที่)" }
   ]
 };
 
@@ -135,5 +134,7 @@ App.FLAG_LABELS = {
   uncertain_transcription: "อ่านจากรูปไม่ชัด อาจพิมพ์ผิด",
   needs_image: "โจทย์ต้องใช้รูป (ยังไม่มีรูป)",
   topic_uncertain: "จัดหัวข้อไม่แน่ใจ",
-  rewritten_by_source: "ต้นทางเขียนตัวเลือกใหม่"
+  rewritten_by_source: "ต้นทางเขียนตัวเลือกใหม่",
+  claude_choices: "ตัวเลือกลวง Claude แต่ง",
+  claude_written: "Claude แต่งจากตัวบท ไม่ใช่ข้อสอบจริง"
 };

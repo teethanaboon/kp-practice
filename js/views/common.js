@@ -163,6 +163,9 @@ App.ui = (function () {
     if ((q.flags || []).indexOf("answer_disputed") >= 0) out.push(el("span", { class: "badge bad" }, "⚠ เฉลยต้นทางอาจผิด"));
     if ((q.flags || []).indexOf("source_uncertain") >= 0) out.push(el("span", { class: "badge warn" }, "ต้นทางไม่แน่ใจเฉลย"));
     if ((q.flags || []).indexOf("rewritten_by_source") >= 0) out.push(el("span", { class: "badge warn" }, App.FLAG_LABELS.rewritten_by_source));
+    ["claude_choices", "claude_written"].forEach(function (f) {
+      if ((q.flags || []).indexOf(f) >= 0) out.push(el("span", { class: "badge warn" }, App.FLAG_LABELS[f]));
+    });
     var verified = q.verified || (App.ctx.store.get("verifiedOverrides") || {})[q.id];
     if (verified) out.push(el("span", { class: "badge primary" }, "✓ Tee ตรวจแล้ว"));
     return el("div", null, out);
