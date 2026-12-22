@@ -49,11 +49,15 @@ App.Scoring = (function () {
     return res;
   }
 
-  /* หัวข้อที่อ่อนที่สุด n อันดับ (เฉพาะหัวข้อที่ทำอย่างน้อย minTotal ข้อ) */
+  /* หัวข้อที่อ่อนที่สุด n อันดับ — ดูเฉพาะข้อที่ตอบ (ข้อที่ข้ามไม่นับว่าผิด)
+     total = จำนวนข้อที่ตอบในหัวข้อนั้น, ต้องตอบอย่างน้อย minTotal ข้อ */
   function weakestTopics(t, n, minTotal) {
     minTotal = minTotal || 1;
     return Object.keys(t.byTopic)
-      .map(function (k) { var b = t.byTopic[k]; return { key: k, correct: b.correct, total: b.total, acc: b.correct / b.total }; })
+      .map(function (k) {
+        var b = t.byTopic[k], answered = b.correct + b.wrong;
+        return { key: k, correct: b.correct, total: answered, unanswered: b.unanswered, acc: answered ? b.correct / answered : 1 };
+      })
       .filter(function (x) { return x.total >= minTotal; })
       .sort(function (a, b) { return a.acc - b.acc || b.total - a.total; })
       .slice(0, n);

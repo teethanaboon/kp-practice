@@ -25,30 +25,39 @@ App.views.review = function (root, attemptId) {
   if (a.mode === "mock") root.appendChild(mockScoreCard(a, qs));
   if (a.mode === "round") root.appendChild(roundScoreCard(t));
 
-  // สรุป
+  // สรุป — ร้อยละถูกและเวลาเฉลี่ยคิดจากข้อที่ตอบเท่านั้น ข้อที่ข้ามแยกไว้ต่างหาก
   var answered = t.correct + t.wrong;
   var avgSec = answered ? a.durationSec / answered : 0;
   var target = App.CONFIG.targetSecPerQuestion;
+  var enough = answered >= Math.max(5, Math.ceil(t.total / 2));  // ตอบมากพอจะประเมินเป้าเวลาได้
   root.appendChild(el("div", { class: "card" },
     el("div", { class: "grid cols-4 stats" },
-      stat(t.correct + "/" + t.total, "ตอบถูก"),
-      stat(App.util.pct(t.correct, t.total) + "%", "ความแม่นยำ"),
-      stat(String(t.unanswered), "ไม่ได้ตอบ"),
-      stat(answered ? App.util.formatDuration(avgSec) : "–", "เวลาเฉลี่ย/ข้อ")),
-    answered ? el("p", { class: "small " + (avgSec > target ? "" : "muted"), style: "text-align:center;margin-top:10px" },
-      "เป้าหมายในห้องสอบ ≈ " + App.util.formatDuration(target) + " นาที/ข้อ (3 ชม. 100 ข้อ) · " +
-      (avgSec > target ? "ช้ากว่าเป้า ลองฝึกจับเวลาเพิ่ม" : "อยู่ในเป้า")) : null,
+      stat(t.correct + "/" + answered, "ตอบถูก (จากข้อที่ตอบ)"),
+      stat(answered ? App.util.pct(t.correct, answered) + "%" : "–", "ความแม่นยำ"),
+      stat(t.unanswered + "/" + t.total, "ไม่ได้ตอบ"),
+      stat(answered ? App.util.formatDuration(avgSec) : "–", "เวลาเฉลี่ย/ข้อที่ตอบ")),
+    !answered ? el("p", { class: "small muted", style: "text-align:center;margin-top:10px" }, "ยังไม่ได้ตอบสักข้อ") :
+      !enough ? el("p", { class: "small muted", style: "text-align:center;margin-top:10px" },
+        "ตอบไป " + answered + " จาก " + t.total + " ข้อ — ยังน้อยเกินไปที่จะประเมินเป้าเวลา (≈ " + App.util.formatDuration(target) + " นาที/ข้อ)") :
+      el("p", { class: "small " + (avgSec > target ? "" : "muted"), style: "text-align:center;margin-top:10px" },
+        "เป้าหมายในห้องสอบ ≈ " + App.util.formatDuration(target) + " นาที/ข้อ (3 ชม. 100 ข้อ) · " +
+        (avgSec > target ? "ช้ากว่าเป้า ลองฝึกจับเวลาเพิ่ม" : "อยู่ในเป้า")),
+    a.mode === "mock" && t.unanswered ? el("p", { class: "small muted" }, "คะแนนสอบเสมือนจริงด้านบนนับข้อที่ไม่ได้ตอบเป็น 0 ตามสนามจริง") : null,
     t.noAnswerKey ? el("p", { class: "small muted" }, "มี " + t.noAnswerKey + " ข้อที่ไม่มีเฉลย ไม่นับคะแนน") : null));
 
   var topicKeys = Object.keys(t.byTopic);
   if (topicKeys.length > 1) {
-    root.appendChild(el("h2", null, "ความแม่นยำรายหัวข้อ"));
+    var acc = function (b) { var n = b.correct + b.wrong; return n ? b.correct / n : 2; };  // ไม่ได้ตอบเลยไว้ท้ายสุด
+    root.appendChild(el("h2", null, "ความแม่นยำรายหัวข้อ (เฉพาะข้อที่ตอบ)"));
     root.appendChild(el("div", { class: "card" }, topicKeys
       .map(function (k) { return { k: k, b: t.byTopic[k] }; })
-      .sort(function (x, y) { return x.b.correct / x.b.total - y.b.correct / y.b.total; })
+      .sort(function (x, y) { return acc(x.b) - acc(y.b); })
       .map(function (x) {
-        var p = x.k.split("/");
-        return ui.accBar(ui.topicName(p[0], p[1]), x.b.correct, x.b.total);
+        var p = x.k.split("/"), n = x.b.correct + x.b.wrong;
+        return el("div", null,
+          n ? ui.accBar(ui.topicName(p[0], p[1]), x.b.correct, n)
+            : el("div", { class: "bar-row" }, el("span", null, ui.topicName(p[0], p[1])), el("span", { class: "small muted" }, "ยังไม่ได้ตอบ")),
+          x.b.unanswered && n ? el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "ข้าม " + x.b.unanswered + " ข้อ") : null);
       })));
   }
 
@@ -146,7 +155,8 @@ App.views.review = function (root, attemptId) {
           var r = m.subjects[s.id];
           return el("tr", null,
             el("td", null, s.name, r.total && r.total !== r.expected ? el("div", { class: "small muted" }, "ชุดนี้มี " + r.total + " ข้อ (ข้อละ " + fmt(r.perQuestion) + " คะแนน)") : null),
-            el("td", { class: "num" }, r.correct + "/" + r.total),
+            el("td", { class: "num" }, r.correct + "/" + r.total,
+              r.unanswered ? el("div", { class: "small muted" }, "ไม่ตอบ " + r.unanswered + " (นับ 0)") : null),
             el("td", { class: "num" }, fmt(r.score) + "/" + r.full),
             el("td", { class: "num" }, fmt(r.passScore) + " (" + r.passPct + "%)"),
             el("td", null, r.pass === null ? el("span", { class: "badge" }, "ไม่มีข้อ") :
@@ -165,7 +175,10 @@ App.views.review = function (root, attemptId) {
       el("p", { class: "small muted" }, "ข้อสอบชุดนี้เป็นข้อสอบที่ผู้สอบจำมา อาจคลาดเคลื่อน และไม่ครบ 100 ข้อ จึงไม่ตัดสินผ่าน/ไม่ผ่าน"),
       App.CONFIG.subjects.map(function (s) {
         var b = t.bySubject[s.id];
-        return b ? ui.accBar(s.name, b.correct, b.total) : null;
+        if (!b) return null;
+        var n = b.correct + b.wrong;
+        return el("div", null, n ? ui.accBar(s.name + " (เฉพาะข้อที่ตอบ)", b.correct, n) : el("div", { class: "small muted" }, s.name + ": ยังไม่ได้ตอบ"),
+          b.unanswered ? el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "ไม่ได้ตอบ " + b.unanswered + " จาก " + b.total + " ข้อ") : null);
       }));
   }
 };
