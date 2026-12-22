@@ -13,8 +13,10 @@ App.Store = (function () {
         theme: "light",
         scratchpad: false,
         sound: true,
-        examType: "paper",          // รอบที่สมัคร: paper | e-exam (แก้ที่หน้าแรก)
-        examDate: "2027-07-25",     // วันสอบ YYYY-MM-DD
+        examType: "e-exam",         // รอบที่สมัคร: paper | e-exam (แก้ที่หน้าแรก)
+        examRound: 0,               // ช่วงรอบ e-Exam ตามวุฒิ (ดู CONFIG.examSchedule)
+        examCustom: false,          // true = ใช้ examDate ที่ผู้ใช้กำหนดเอง
+        examDate: "2027-07-25",     // วันสอบ YYYY-MM-DD (ใช้เมื่อ examCustom)
         examSetAt: 0                // เวลาที่แก้รอบ/วันสอบล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
       };
     },
@@ -194,6 +196,8 @@ App.Store = (function () {
       // รอบ/วันสอบ: ใช้ค่าที่แก้ล่าสุดจากเครื่องไหนก็ได้
       if (d.settings && (d.settings.examSetAt || 0) > (get("settings").examSetAt || 0)) update("settings", function (s) {
         s.examType = d.settings.examType; s.examDate = d.settings.examDate; s.examSetAt = d.settings.examSetAt;
+        if (d.settings.examRound !== undefined) s.examRound = d.settings.examRound;
+        if (d.settings.examCustom !== undefined) s.examCustom = d.settings.examCustom;
         return s;
       });
       return v;

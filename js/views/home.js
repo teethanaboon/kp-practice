@@ -11,11 +11,29 @@ App.views.home = function (root) {
       "เบราว์เซอร์นี้ไม่อนุญาตให้บันทึกข้อมูล (localStorage) ประวัติและความคืบหน้าจะหายเมื่อปิดหน้า ลองเปิดด้วย Chrome หรือ Edge"));
   }
 
-  // นับถอยหลัง (ผู้ใช้เลือกรอบ e-Exam/Paper และวันสอบเองได้) + วุฒิ
+  // นับถอยหลัง: วันสอบตามประเภทรอบ (e-Exam/Paper) + วุฒิ + ช่วงรอบที่เลือก (หรือวันที่กำหนดเอง)
   var types = App.CONFIG.examTypes;
   var examType = types.filter(function (t) { return t.id === settings.examType; })[0] || types[0];
-  var examDate = /^\d{4}-\d{2}-\d{2}$/.test(settings.examDate || "") ? settings.examDate : App.CONFIG.examDates[0].date;
+  var sched = App.CONFIG.examSchedule[examType.id];
+  var roundsFor = function (typeId, level) {
+    var r = App.CONFIG.examSchedule[typeId].rounds;
+    return r.all || r[level === "below_bachelor" ? "below_bachelor" : "bachelor"];
+  };
+  var rounds = roundsFor(examType.id, settings.level);
+  var round = rounds[Math.min(settings.examRound || 0, rounds.length - 1)];
+  var custom = !!settings.examCustom && /^\d{4}-\d{2}-\d{2}$/.test(settings.examDate || "");
+  var examDate = custom ? settings.examDate : round.from;
   var days = App.util.daysUntil(examDate);
+  var lvName = (App.CONFIG.levels.filter(function (l) { return l.id === settings.level; })[0] || {}).name || "";
+  var rangeText = function (a, b) {
+    if (a === b) return App.util.thaiDate(a);
+    var A = App.util.thaiDate(a).split(" "), B = App.util.thaiDate(b).split(" ");
+    return A[1] === B[1] ? A[0] + "–" + B.join(" ") : App.util.thaiDate(a) + " – " + App.util.thaiDate(b);
+  };
+  var whenText = custom ? App.util.thaiDate(examDate) + " (กำหนดเอง)"
+    : (round.label ? round.label + " · " : "") + rangeText(round.from, round.to);
+  var reg = sched.register, dReg = App.util.daysUntil(reg.from), dRegEnd = App.util.daysUntil(reg.to);
+  var regState = dReg > 0 ? "เปิดรับสมัครในอีก " + dReg + " วัน" : dRegEnd >= 0 ? "กำลังเปิดรับสมัคร (ปิด " + App.util.thaiDate(reg.to) + ")" : "ปิดรับสมัครแล้ว";
   var editBox = el("div", { class: "exam-edit", style: "display:none" });
   root.appendChild(el("div", { class: "grid cols-2" },
     el("div", { class: "card" },
@@ -23,10 +41,13 @@ App.views.home = function (root) {
         el("div", { class: "num" }, days >= 0 ? String(days) : "–"),
         el("div", null,
           el("div", null, days > 0 ? "วันก่อนสอบ" : days === 0 ? "วันนี้วันสอบ" : "ผ่านวันสอบแล้ว"),
-          el("div", { class: "muted small" }, "สอบ" + examType.name + " · " + App.util.thaiDate(examDate)))),
+          el("div", { class: "muted small" }, "สอบ" + examType.name + (examType.id === "e-exam" && !custom ? " วุฒิ" + lvName : "")),
+          el("div", { class: "muted small" }, whenText))),
+      el("div", { class: "small", style: "margin-top:6px" },
+        "📝 สมัคร" + (examType.id === "e-exam" ? " e-Exam " : "รอบกระดาษ ") + rangeText(reg.from, reg.to) + " · " + regState),
       el("button", { class: "btn small ghost", type: "button", style: "margin-top:6px", onclick: function () {
         editBox.style.display = editBox.style.display === "none" ? "" : "none";
-      } }, "✎ แก้รอบ/วันสอบ"),
+      } }, "✎ เปลี่ยนรอบสอบ"),
       editBox),
     el("div", { class: "card" },
       el("div", { class: "small muted" }, "วุฒิที่ใช้สมัคร (ใช้เลือกเกณฑ์ผ่าน)"),
@@ -45,24 +66,45 @@ App.views.home = function (root) {
       el("div", { class: "small muted", style: "margin-top:6px" }, passLine(settings.level)))
   ));
 
-  // ฟอร์มแก้รอบ/วันสอบ
+  // ฟอร์มเปลี่ยนรอบสอบ (วุฒิเลือกที่การ์ดขวา วันสอบเปลี่ยนตามวุฒิอัตโนมัติ)
   (function () {
-    var picked = examType.id;
+    var picked = examType.id, pickedRound = settings.examRound || 0;
+    var roundBox = el("div");
+    var customCb = el("input", { type: "checkbox", checked: custom });
     var dateIn = el("input", { type: "date", class: "online-input", style: "max-width:220px", "aria-label": "วันสอบ" });
     dateIn.value = examDate;
+    function drawRounds() {
+      roundBox.textContent = "";
+      var rs = roundsFor(picked, settings.level);
+      if (rs.length < 2) return;
+      if (pickedRound >= rs.length) pickedRound = 0;
+      roundBox.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, "ช่วงวันสอบ (วุฒิ" + lvName + ")"));
+      roundBox.appendChild(el("div", { class: "choice-chips", role: "radiogroup" }, rs.map(function (r, i) {
+        return el("label", { class: "chip-input" },
+          el("input", { type: "radio", name: "examRound", checked: i === pickedRound, onchange: function () { pickedRound = i; } }),
+          el("span", null, r.label + " " + rangeText(r.from, r.to)));
+      })));
+    }
     editBox.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, "สมัครสอบรอบไหน"));
     editBox.appendChild(el("div", { class: "choice-chips", role: "radiogroup" }, types.map(function (t) {
       return el("label", { class: "chip-input" },
         el("input", { type: "radio", name: "examType", value: t.id, checked: t.id === picked,
-          onchange: function () { picked = t.id; } }),
+          onchange: function () { picked = t.id; pickedRound = 0; drawRounds(); } }),
         el("span", null, t.name));
     })));
-    editBox.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, "วันที่สอบ (ดูจากบัตรประจำตัวสอบ/ประกาศ ก.พ.)"));
+    editBox.appendChild(roundBox);
+    drawRounds();
+    editBox.appendChild(el("label", { class: "small", style: "display:block;margin-top:8px" }, customCb, " กำหนดวันสอบเอง (ดูจากบัตรประจำตัวสอบ)"));
     editBox.appendChild(dateIn);
     editBox.appendChild(el("div", { class: "btn-row tight" },
       el("button", { class: "btn primary small", type: "button", onclick: function () {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value)) { alert("กรุณาเลือกวันที่สอบ"); return; }
-        store.update("settings", function (s) { s.examType = picked; s.examDate = dateIn.value; s.examSetAt = Date.now(); return s; });
+        if (customCb.checked && !/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value)) { alert("กรุณาเลือกวันที่สอบ"); return; }
+        store.update("settings", function (s) {
+          s.examType = picked; s.examRound = pickedRound; s.examCustom = customCb.checked;
+          if (customCb.checked) s.examDate = dateIn.value;
+          s.examSetAt = Date.now();
+          return s;
+        });
         App.router.render();
       } }, "บันทึก")));
   })();
