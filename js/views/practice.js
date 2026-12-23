@@ -6,8 +6,7 @@
   function newForm(wrong) {
     return {
       subject: wrong ? "" : "analytical", topics: [], source: "all", view: "list", shown: 20,
-      // เฉลยที่ Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน ผู้ใช้เลือกเปิดเองได้ (อาจผิด) · เหมือนกันทั้งหน้าฝึกและสมุดข้อผิด
-      origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false },
+      origins: App.ui.defaultOrigins(),
       onlyUnseen: false, onlyWrong: !!wrong, count: 10, custom: 15, feedback: "instant"
     };
   }

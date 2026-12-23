@@ -441,7 +441,7 @@
           return el("tr", null,
             el("td", null, x.title, nClaude ? el("div", { class: "small muted" }, "Claude คิดเฉลยเอง " + nClaude + " ข้อ") : null,
               last ? el("div", { class: "small muted" }, "ล่าสุด " + App.util.thaiDate(last.finishedAt) + " ถูก " +
-                last.scores.correct + "/" + last.scores.total + " ", el("a", { href: "#/review/" + last.id }, "ดูเฉลย")) : null),
+                last.scores.correct + "/" + last.scores.total + (ui.removedNote(last) ? " (" + ui.removedNote(last) + ")" : "") + " ", el("a", { href: "#/review/" + last.id }, "ดูเฉลย")) : null),
             el("td", { class: "num nowrap" }, qs.length + " ข้อ", nKey < qs.length ? el("div", { class: "small muted" }, "มีเฉลย " + nKey) : null),
             el("td", { class: "nowrap" }, el("button", { class: "btn", type: "button", disabled: !qs.length, onclick: async function () {
               var cur = store.get("inProgress");

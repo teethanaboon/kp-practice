@@ -35,7 +35,7 @@
     var done = P.isDone(day) && day.answered >= goal, left = Math.max(0, goal - day.answered);
     var cur = store.get("daily");
     var running = !!(cur && cur.daily === today && cur.questionIds && cur.questionIds.length);
-    var streak = P.streak(days, now);
+    var streak = P.streak(days, now), pg = P.progress(day, running ? cur : null, goal);
 
     var weights = P.bucketWeights(bank.questions, qstats, App.CONFIG);
     var weak = weights.filter(function (w) { return w.answered >= 5 && w.acc < 0.7; })
@@ -50,7 +50,7 @@
     var names = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"], dots = [];
     for (var i = 6; i >= 0; i--) {
       var ts = P.dayStart(now, -i), k = P.dayKey(ts), d = days[k];
-      var cls = P.isDone(d) ? "done" : d && d.answered ? "part" : "";
+      var cls = P.isDone(d) ? "done" : (d && d.answered) || (i === 0 && pg.done) ? "part" : "";
       dots.push(el("span", { class: "plan-day " + cls + (i === 0 ? " today" : ""), title: App.util.thaiDate(ts) + (d ? " · ตอบ " + d.answered + " ข้อ" : " · ไม่ได้ทำ") },
         el("i", null, cls === "done" ? "✓" : ""), names[new Date(ts).getDay()]));
     }
@@ -61,10 +61,10 @@
         "ตอบ " + day.answered + " ข้อ ถูก " + App.util.pct(day.correct, day.answered) + "%"));
     } else {
       card.appendChild(el("div", { class: "progress", "aria-hidden": "true" },
-        el("i", { style: "width:" + Math.min(100, Math.round(day.answered / goal * 100)) + "%" })));
-      var nReview = Math.min(due, Math.floor(left * 0.4));
-      card.appendChild(el("p", null, day.answered ? "ทำแล้ว " + day.answered + "/" + goal + " ข้อ เหลืออีก " + left + " ข้อ: " : "วันนี้ " + goal + " ข้อ: ",
-        nReview ? "ทบทวนข้อที่เคยผิด " + nReview + " ข้อ + " : "", "ข้อใหม่ " + (left - nReview) + " ข้อ"));
+        el("i", { style: "width:" + Math.min(100, Math.round(pg.done / pg.goal * 100)) + "%" })));
+      var nReview = pg.review === null ? Math.min(due, Math.floor(left * 0.4)) : pg.review, nNew = pg.left - nReview;
+      card.appendChild(el("p", null, pg.done ? "ทำแล้ว " + pg.done + "/" + pg.goal + " ข้อ เหลืออีก " + pg.left + " ข้อ" + (pg.left ? ": " : "") : "วันนี้ " + pg.goal + " ข้อ: ",
+        nReview ? "ทบทวนข้อที่เคยผิด " + nReview + " ข้อ" : "", nReview && nNew ? " + " : "", nNew ? "ข้อใหม่ " + nNew + " ข้อ" : ""));
     }
     card.appendChild(el("p", { class: "small muted" },
       weak.length ? "เน้นหัวข้อที่ยังอ่อน: " + weak.map(function (w) { return w.bucket.name; }).join(" · ")

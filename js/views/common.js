@@ -491,7 +491,7 @@ App.ui = (function () {
   // ปุ่มกลับขึ้นด้านบน โผล่เมื่อเลื่อนลงไกล (ใช้กับหน้ายาว)
   function toTop() {
     var b = el("button", { type: "button", class: "to-top", onclick: function () { window.scrollTo(0, 0); } }, "↑", el("span", null, " กลับขึ้นด้านบน"));
-    var show = function () { b.classList.toggle("show", window.scrollY > 900); };
+    var show = function () { b.classList.toggle("show", window.scrollY > 600); };
     document.body.appendChild(b);
     window.addEventListener("scroll", show, { passive: true });
     show();
@@ -512,13 +512,27 @@ App.ui = (function () {
     c.gone = Object.keys(qstats).filter(function (id) { return qstats[id].seen && !App.ctx.bank.get(id); }).length;
     return c;
   }
+  // ที่มาเฉลยที่เปิดไว้ตอนแรก (หน้าฝึกและสมุดข้อผิด): Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน อาจผิด
+  function defaultOrigins() { return { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false }; }
+  // จำนวนในสมุดข้อผิด ใช้ตัวเลขเดียวกันทุกหน้า: shown = ที่หน้าสมุดข้อผิดแสดงตอนเปิด, hidden = ซ่อนเพราะเฉลยยังไม่แน่ใจ
+  function wrongCount() {
+    var bank = App.ctx.bank, qstats = App.ctx.store.get("qstats");
+    var all = App.Picker.filterPractice(bank.questions, { onlyWrong: true }, qstats).length;
+    var shown = App.Picker.filterPractice(bank.questions, { onlyWrong: true, origins: defaultOrigins() }, qstats).length;
+    return { shown: shown, hidden: all - shown };
+  }
+  // ชุดที่เคยทำซึ่งคลังตัดข้อออกภายหลัง: คะแนนเป็นของตอนที่ทำ บอกไว้ไม่ให้ดูขัดกับจำนวนข้อปัจจุบัน
+  function removedNote(a) {
+    var gone = (a.questionIds || []).filter(function (id) { return !App.ctx.bank.get(id); }).length;
+    return gone ? "ตอนทำมี " + a.questionIds.length + " ข้อ ตัดออกภายหลัง " + gone + " ข้อ" : "";
+  }
   function fmtInt(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ","); }
 
   function setTitle(t) { document.title = (t ? t + " · " : "") + "ข้อสอบ ก.พ. ภาค ก"; }
 
   return {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, tableBlocks: tableBlocks, tableNode: tableNode, preload: preload, choiceNodes: choiceNodes, choiceList: choiceList,
-    claudeBadge: claudeBadge, mainBadges: mainBadges, canVerify: canVerify, trainTopics: trainTopics, topicRow: topicRow, keyHint: keyHint, toTop: toTop,
+    claudeBadge: claudeBadge, mainBadges: mainBadges, canVerify: canVerify, trainTopics: trainTopics, topicRow: topicRow, keyHint: keyHint, toTop: toTop, defaultOrigins: defaultOrigins, wrongCount: wrongCount, removedNote: removedNote,
     snippet: snippet, bankCounts: bankCounts, fmtInt: fmtInt, answerDetails: answerDetails, credit: credit, accBar: accBar,
     openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName

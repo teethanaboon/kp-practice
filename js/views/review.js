@@ -154,7 +154,7 @@ App.views.review = function (root, attemptId) {
       ui.mainBadges(q),
       explainFold(q)));
   });
-  if (shown.length > 3) ui.toTop();
+  ui.toTop();
 
   // คำอธิบายพับไว้ กดเปิดทีละข้อ (สร้างตอนเปิด หน้า 100 ข้อจะได้ไม่หนัก) · เปิดไว้แล้ววาดหน้าใหม่ยังเปิดอยู่
   function explainFold(q) {

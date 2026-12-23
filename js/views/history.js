@@ -176,7 +176,7 @@
         el("tbody", null, others.slice(-15).reverse().map(function (a) {
           var s = a.scores || {};
           var label = a.mode === "round" ? "รายรอบ · " + ((bank.set(a.setId) || {}).title || a.setId) : a.daily ? "แผนวันนี้" : "ฝึกรายหัวข้อ";
-          return el("tr", null, el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)), el("td", null, label),
+          return el("tr", null, el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)), el("td", null, label, ui.removedNote(a) ? el("div", { class: "small muted" }, ui.removedNote(a)) : null),
             el("td", { class: "num" }, (s.correct || 0) + "/" + (s.total || 0)),
               el("td", { class: "nowrap" }, el("a", { href: "#/review/" + a.id }, "ดูเฉลย"), " ",
                 deleteButton(a, label, "ถูก " + (s.correct || 0) + "/" + (s.total || 0) + " ข้อ")));

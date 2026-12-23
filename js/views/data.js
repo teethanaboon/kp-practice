@@ -4,7 +4,7 @@ App.views.data = function (root) {
   App.ui.setTitle("ข้อมูลของฉัน");
 
   var attempts = store.get("attempts"), qstats = store.get("qstats");
-  var n = App.ui.bankCounts(), fmt = App.ui.fmtInt;
+  var n = App.ui.bankCounts(), fmt = App.ui.fmtInt, w = App.ui.wrongCount();
 
   var online = App.Online && App.Online.active;
   root.appendChild(el("h1", null, online ? "ข้อมูลของฉัน" : "ข้อมูลของฉัน (สำรอง / ย้ายเครื่อง)"));
@@ -21,7 +21,7 @@ App.views.data = function (root) {
     el("div", { class: "grid cols-3 stats" },
       stat(attempts.length, "ชุดที่ทำแล้ว"),
       stat(fmt(n.seen), "ข้อที่เคยทำ จาก " + fmt(n.answerable) + " ข้อที่ฝึกและสอบได้"),
-      stat(App.Picker.filterPractice(App.ctx.bank.questions, { onlyWrong: true }, qstats).length, "ข้อในสมุดข้อผิด")),
+      stat(w.shown, "ข้อในสมุดข้อผิด" + (w.hidden ? " (ไม่รวมที่ซ่อนไว้ " + w.hidden + " ข้อ)" : ""))),
     n.gone ? el("p", { class: "small muted" }, "ไม่นับอีก " + fmt(n.gone) + " ข้อที่เคยทำแต่ถูกตัดออกจากคลังแล้ว") : null));
 
   // ส่งออก

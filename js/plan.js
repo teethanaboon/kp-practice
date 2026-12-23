@@ -140,7 +140,21 @@ App.Plan = (function () {
     return Math.max(0, ids.length - 1);
   }
 
+  /* ความคืบหน้าวันนี้ รวมข้อที่ตอบแล้วในชุดที่ยังทำไม่จบ (ชุดค้างยังไม่ลงประวัติจนกว่าจะจบ)
+     → {done, goal, left, review, fresh}; ไม่มีชุดค้าง review/fresh = null */
+  function progress(day, cur, goal) {
+    var past = (day && day.answered) || 0;
+    if (!cur) return { done: past, goal: goal, left: Math.max(0, goal - past), review: null, fresh: null };
+    var ans = cur.answers || {}, rev = {}, review = 0;
+    (cur.reviewIds || []).forEach(function (id) { rev[id] = true; });
+    var open = cur.questionIds.filter(function (id) { return ans[id] === undefined || ans[id] === null; });
+    open.forEach(function (id) { if (rev[id]) review++; });
+    var total = past + cur.questionIds.length;
+    return { done: total - open.length, goal: total, left: open.length, review: review, fresh: open.length - review };
+  }
+
   return {
+    progress: progress,
     firstOpen: firstOpen,
     INTERVALS: INTERVALS, SIZES: SIZES, dayStart: dayStart, dayKey: dayKey, srs: srs, schedule: schedule, dueList: dueList,
     bucketWeights: bucketWeights, allocate: allocate, build: build, byDay: byDay, isDone: isDone, streak: streak

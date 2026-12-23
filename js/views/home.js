@@ -126,7 +126,7 @@ App.views.home = function (root) {
     { href: "#/exam", t: "สอบเสมือนจริง", d: "100 ข้อ 3 ชั่วโมง คิดคะแนนเต็ม 200 ตัดสินผ่าน/ไม่ผ่าน" },
     { href: "#/rounds", t: "ข้อสอบจริงรายรอบ", d: "e-Exam / Paper 2569 และปีก่อน ๆ ทีละรอบ" },
     { href: "#/practice", t: "ฝึกรายหัวข้อ", d: "เลือกวิชา/หัวข้อ ดูเฉลยทันทีหรือตอนจบชุด" },
-    { href: "#/wrongbook", t: "สมุดข้อผิด", d: "อ่านหรือฝึกซ้ำข้อที่เคยตอบผิด (" + wrongCount() + " ข้อ)" },
+    { href: "#/wrongbook", t: "สมุดข้อผิด", d: "อ่านหรือฝึกซ้ำข้อที่เคยตอบผิด (" + wrongCount() + ")" },
     { href: "#/flashcards", t: "บัตรคำถาม", d: "คำถาม-คำตอบ " + App.Flash.cards(bank.questions).length + " ใบ (ข้อที่ไม่มีตัวเลือก ส่วนใหญ่กฎหมาย)" },
     { href: "#/history", t: "ประวัติ", d: "กราฟคะแนนและความแม่นยำรายหัวข้อ" }
   ]);
@@ -182,7 +182,8 @@ App.views.home = function (root) {
   }
 
   function wrongCount() {
-    return App.Picker.filterPractice(bank.questions, { onlyWrong: true }, store.get("qstats")).length;
+    var w = ui.wrongCount();
+    return w.shown + " ข้อ" + (w.hidden ? " ไม่รวมที่ซ่อนไว้ " + w.hidden + " ข้อ" : "");
   }
 
   function passLine(level) {
