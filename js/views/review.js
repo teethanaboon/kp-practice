@@ -13,7 +13,7 @@ App.views.review = function (root, attemptId) {
   var saved = App.Scoring.savedResult(a, qs, App.CONFIG), top = saved.tally;  // คะแนนที่บันทึกตอนทำ
 
   App.state = App.state || {};
-  if (!App.state.review || App.state.review.id !== a.id) App.state.review = { id: a.id, filter: "all" };
+  if (!App.state.review || App.state.review.id !== a.id) App.state.review = { id: a.id, filter: null, open: {} };
   var st = App.state.review;
 
   var titles = { practice: "ผลการฝึก", mock: "ผลสอบเสมือนจริง", round: "ผลข้อสอบจริงรายรอบ" };
@@ -57,20 +57,18 @@ App.views.review = function (root, attemptId) {
 
   if (pace && answered) root.appendChild(paceCard());
 
-  var topicKeys = Object.keys(t.byTopic);
+  // หัวข้อที่ทำสะสมทุกชุดยังไม่ถึง 10 ข้อ ติดป้าย "ข้อมูลยังน้อย" และไม่จัดว่าอ่อน
+  var topicKeys = Object.keys(t.byTopic), totals = App.Scoring.topicTotals(bank.questions, store.get("qstats"));
+  var ranked = App.Scoring.rankTopics(topicKeys.map(function (k) {
+    var x = t.byTopic[k];
+    return { key: k, correct: x.correct, attempts: x.correct + x.wrong, unanswered: x.unanswered,
+      few: ((totals[k] || {}).attempts || 0) < App.Scoring.MIN_TOPIC };
+  }));
   if (topicKeys.length > 1) {
-    var acc = function (b) { var n = b.correct + b.wrong; return n ? b.correct / n : 2; };  // ไม่ได้ตอบเลยไว้ท้ายสุด
     root.appendChild(el("h2", null, "ความแม่นยำรายหัวข้อ (เฉพาะข้อที่ตอบ)"));
-    root.appendChild(el("div", { class: "card" }, topicKeys
-      .map(function (k) { return { k: k, b: t.byTopic[k] }; })
-      .sort(function (x, y) { return acc(x.b) - acc(y.b); })
-      .map(function (x) {
-        var p = x.k.split("/"), n = x.b.correct + x.b.wrong;
-        return el("div", null,
-          n ? ui.accBar(ui.topicName(p[0], p[1]), x.b.correct, n)
-            : el("div", { class: "bar-row" }, el("span", null, ui.topicName(p[0], p[1])), el("span", { class: "small muted" }, "ยังไม่ได้ตอบ")),
-          x.b.unanswered && n ? el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "ข้าม " + x.b.unanswered + " ข้อ") : null);
-      })));
+    root.appendChild(el("div", { class: "card" }, ranked.map(function (x) {
+      return ui.topicRow(x, x.unanswered && x.attempts ? "ข้าม " + x.unanswered + " ข้อ" : null);
+    }), ranked.some(function (x) { return x.few; }) ? el("p", { class: "small muted" }, "\"ข้อมูลยังน้อย\" = รวมทุกชุดที่เคยทำ ตอบหัวข้อนั้นยังไม่ถึง " + App.Scoring.MIN_TOPIC + " ข้อ ยังบอกไม่ได้ว่าอ่อนจริงไหม") : null));
   }
 
   // แผนวันนี้: บอกว่าข้อที่ผิดจะกลับมาเมื่อไร
@@ -78,31 +76,27 @@ App.views.review = function (root, attemptId) {
     "ข้อที่ผิด " + t.wrong + " ข้อจะกลับมาให้ทำซ้ำในแผนวันถัดไป และเว้นห่างขึ้นเรื่อย ๆ (" + App.Plan.INTERVALS.join(", ") + " วัน) จนตอบถูกครบทุกครั้ง"));
 
   var claudeCount = qs.filter(function (q) { return q.answer_origin === "claude"; }).length;
-  if (claudeCount) root.appendChild(el("div", { class: "notice warn" },
-    "ชุดนี้มี " + claudeCount + " ข้อที่ใช้เฉลยที่ Claude คิดเอง (ยังไม่ยืนยัน)"));
+  if (claudeCount) root.appendChild(el("p", { class: "small muted" },
+    "ชุดนี้มี " + claudeCount + " ข้อที่ใช้เฉลยที่ Claude คิดเอง (ข้อที่ยังไม่ยืนยันมีป้ายเหลืองกำกับ)"));
 
-  var weak = App.Scoring.weakestTopics(t, 3, a.mode === "practice" ? 1 : 2).filter(function (w) { return w.acc < 1; });
+  var weak = ranked.filter(function (x) { return !x.few && x.attempts >= (a.mode === "practice" ? 1 : 2) && x.correct < x.attempts; }).slice(0, 3);
   if (a.mode !== "practice" && weak.length) {
     root.appendChild(el("div", { class: "card tight" },
       el("strong", null, "หัวข้อที่อ่อนที่สุดในชุดนี้: "),
       weak.map(function (w, i) {
         var p = w.key.split("/");
-        return (i ? " · " : "") + ui.topicName(p[0], p[1]) + " " + w.correct + "/" + w.total;
-      }).join(""),
-      el("div", { class: "btn-row", style: "margin-bottom:0" }, el("button", { class: "btn", type: "button", onclick: function () {
-        var p = weak[0].key.split("/");
-        App.state.practiceForm = null;
-        App.state.weakTopics = { subject: p[0], topics: weak.filter(function (w) { return w.key.split("/")[0] === p[0]; }).map(function (w) { return w.key.split("/")[1]; }) };
-        location.hash = "#/practice";
-      } }, "ฝึกหัวข้อที่อ่อน"))));
+        return (i ? " · " : "") + ui.topicName(p[0], p[1]) + " " + w.correct + "/" + w.attempts;
+      }).join("")));
   }
 
+  var wrongQs = qs.filter(function (q) { return status(q) === "wrong"; });
   root.appendChild(el("div", { class: "btn-row" },
+    wrongQs.length ? el("button", { class: "btn", type: "button", onclick: function () { App.views.practiceWith(wrongQs, { from: a.id }); } }, "ฝึกข้อที่ผิดในชุดนี้ (" + wrongQs.length + " ข้อ)") : null,
     a.mode === "mock" ? el("a", { class: "btn primary", href: "#/exam" }, "สอบชุดใหม่") : null,
     a.mode === "round" ? el("a", { class: "btn primary", href: "#/rounds" }, "เลือกรอบอื่น") : null,
     a.daily ? el("a", { class: "btn primary", href: "#/" }, "กลับไปดูแผนวันนี้")
       : el("a", { class: "btn" + (a.mode === "practice" ? " primary" : ""), href: "#/practice" }, "ฝึกชุดใหม่"),
-    a.mode !== "practice" ? el("a", { class: "btn", href: "#/history" }, "ประวัติคะแนน") : null,
+    a.mode !== "practice" ? el("a", { class: "btn", href: "#/history" }, "ประวัติ") : null,
     el("a", { class: "btn", href: "#/" }, "หน้าแรก")));
 
   // ตัวกรอง
@@ -112,9 +106,12 @@ App.views.review = function (root, attemptId) {
     var x = answers[q.id];
     return x === undefined || x === null ? "unanswered" : (x === q.answer ? "correct" : "wrong");
   }
+  var isTodo = function (q) { var s = status(q); return s === "wrong" || s === "unanswered"; };
+  var nTodo = qs.filter(isTodo).length;
   var filters = [
+    ["todo", "ผิด + ไม่ได้ตอบ", nTodo],
     ["all", "ทั้งหมด", qs.length],
-    ["wrong", "ผิด", qs.filter(function (q) { return status(q) === "wrong"; }).length],
+    ["wrong", "ผิด", wrongQs.length],
     ["unanswered", "ไม่ได้ตอบ", qs.filter(function (q) { return status(q) === "unanswered"; }).length]
   ];
   var flaggedSet = {};
@@ -127,7 +124,7 @@ App.views.review = function (root, attemptId) {
     var n = qs.filter(function (q) { return q.subject === s.id; }).length;
     if (n && n < qs.length) filters.push(["subj:" + s.id, s.short, n]);
   });
-  if (!filters.some(function (f) { return f[0] === st.filter; })) st.filter = "all";
+  if (!filters.some(function (f) { return f[0] === st.filter; })) st.filter = nTodo ? "todo" : "all";   // เริ่มที่ข้อที่ต้องทบทวน
   root.appendChild(el("div", { class: "tabs", role: "tablist", id: "review-tabs" }, filters.map(function (f) {
     return el("button", {
       type: "button", class: st.filter === f[0] ? "active" : "", role: "tab", "aria-selected": st.filter === f[0] ? "true" : "false",
@@ -137,6 +134,7 @@ App.views.review = function (root, attemptId) {
 
   var shown = qs.map(function (q, i) { return { q: q, i: i }; }).filter(function (x) {
     if (st.filter === "all") return true;
+    if (st.filter === "todo") return isTodo(x.q);
     if (st.filter.indexOf("subj:") === 0) return x.q.subject === st.filter.slice(5);
     if (st.filter.indexOf("pace:") === 0) return App.Pace.kind(x.q, answers[x.q.id], times[x.q.id]) === st.filter.slice(5);
     if (st.filter === "flagged") return !!flaggedSet[x.q.id];
@@ -153,8 +151,19 @@ App.views.review = function (root, attemptId) {
       el("div", { style: "float:right" }, times && times[q.id] ? el("span", { class: "badge" + (times[q.id] > target ? " warn" : "") }, "⏱ " + App.util.formatDuration(times[q.id])) : null, " ", verdict),
       ui.questionBody(q, "ข้อ " + (x.i + 1)),
       ui.choiceList(q, { selected: mine, reveal: true }),
-      ui.answerDetails(q)));
+      ui.mainBadges(q),
+      explainFold(q)));
   });
+  if (shown.length > 3) ui.toTop();
+
+  // คำอธิบายพับไว้ กดเปิดทีละข้อ (สร้างตอนเปิด หน้า 100 ข้อจะได้ไม่หนัก) · เปิดไว้แล้ววาดหน้าใหม่ยังเปิดอยู่
+  function explainFold(q) {
+    var d = el("details", { class: "fold" }, el("summary", null, q.explanation || q.answer_text ? "ดูคำอธิบาย" : "ที่มา / แจ้งปัญหา"));
+    var fill = function () { if (d.childNodes.length < 2) d.appendChild(ui.answerDetails(q, { noBadge: true })); };
+    if (st.open[q.id]) { fill(); d.open = true; }
+    d.addEventListener("toggle", function () { if (d.open) { st.open[q.id] = true; fill(); } else delete st.open[q.id]; });
+    return d;
+  }
 
   function stat(n, label) {
     return el("div", { class: "stat" }, el("div", { class: "num" }, n), el("div", { class: "lbl" }, label));

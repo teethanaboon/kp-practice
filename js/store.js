@@ -3,7 +3,7 @@
 window.App = window.App || {};
 
 App.Store = (function () {
-  var KEYS = ["settings", "attempts", "inProgress", "practice", "qstats", "reports", "verifiedOverrides", "flashcards", "deletedAttempts",
+  var KEYS = ["settings", "attempts", "inProgress", "practice", "daily", "qstats", "reports", "verifiedOverrides", "flashcards", "deletedAttempts",
     "unverified", "clearedAt"];
   var DEFAULTS = {
     settings: function () {
@@ -27,6 +27,7 @@ App.Store = (function () {
     attempts: function () { return []; },
     inProgress: function () { return null; },
     practice: function () { return null; },
+    daily: function () { return null; },          // แผนวันนี้ที่ทำค้าง (แยกจากชุดฝึก เริ่มฝึกอย่างอื่นแล้วแผนไม่หาย)
     qstats: function () { return {}; },
     reports: function () { return []; },
     verifiedOverrides: function () { return {}; },
@@ -44,11 +45,19 @@ App.Store = (function () {
     if (Array.isArray(d)) return Array.isArray(v) ? v : d;
     if (isObj(d)) return isObj(v) ? v : d;
     if (typeof d === "number") return +v || 0;
-    return isObj(v) && Array.isArray(v.questionIds) ? v : d;   // inProgress, practice
+    return isObj(v) && Array.isArray(v.questionIds) ? v : d;   // inProgress, practice, daily
   }
   function run(v) {   // ชุดที่ทำค้าง
     if (!isObj(v) || !v.id || !Array.isArray(v.questionIds) || !v.questionIds.length) return null;
     return isObj(v.answers) ? v : Object.assign({}, v, { answers: {} });
+  }
+  var RUNS = ["inProgress", "practice", "daily"];
+  /* แผนวันนี้ 2 ชุด (คนละเครื่อง) ใช้ชุดของวันล่าสุด · วันเดียวกันใช้ของเครื่องนี้ (a) เว้นแต่ยังไม่ได้ตอบเลย */
+  function laterPlan(a, b) {
+    if (!a || !b) return a || b || null;
+    if (a.daily !== b.daily) return a.daily > b.daily ? a : b;
+    var n = function (s) { return Object.keys(s.answers || {}).length; };
+    return !n(a) && n(b) ? b : a;
   }
   /* ตัดรายการที่เสียออกจากข้อมูลที่นำเข้า/ซิงก์มา (คืนสำเนา) */
   function clean(d) {
@@ -64,7 +73,11 @@ App.Store = (function () {
       out[k] = {};
       Object.keys(d[k]).forEach(function (id) { if (isObj(d[k][id])) out[k][id] = d[k][id]; });
     });
-    ["inProgress", "practice"].forEach(function (k) { if (d[k] !== undefined) out[k] = run(d[k]); });
+    RUNS.forEach(function (k) { if (d[k] !== undefined) out[k] = run(d[k]); });
+    if (out.practice && out.practice.daily) {   // รุ่นเก่าเก็บแผนวันนี้ไว้ที่ practice
+      out.daily = laterPlan(out.daily, out.practice);
+      out.practice = null;
+    }
     return out;
   }
   // เฉพาะข้อมูลที่เกิดหลังเวลา at (ใช้หลังล้างข้อมูลทั้งบัญชี)
@@ -76,7 +89,7 @@ App.Store = (function () {
     };
     if (d.attempts) out.attempts = d.attempts.filter(function (a) { return (a.finishedAt || 0) > at; });
     newer("qstats", "lastAt"); newer("flashcards", "lastAt");
-    ["inProgress", "practice"].forEach(function (k) { if (d[k] && !((d[k].startedAt || 0) > at)) out[k] = null; });
+    RUNS.forEach(function (k) { if (d[k] && !((d[k].startedAt || 0) > at)) out[k] = null; });
     if (d.verifiedOverrides) {
       out.verifiedOverrides = {};
       Object.keys(d.verifiedOverrides).forEach(function (id) { if (stamp(d.verifiedOverrides[id]) > at) out.verifiedOverrides[id] = d.verifiedOverrides[id]; });
@@ -208,12 +221,13 @@ App.Store = (function () {
       if (s && s.id) update("deletedAttempts", function (m) { m[s.id] = Date.now(); return m; });
       set("inProgress", null);
     }
-    // ทิ้งชุดฝึกที่ค้างอยู่ (เริ่มชุดใหม่ทับ/ยกเลิก)
-    function dropPractice() {
-      var s = get("practice");
+    // ทิ้งชุดที่ค้างอยู่ (เริ่มชุดใหม่ทับ/ยกเลิก) key = "practice" หรือ "daily"
+    function dropRun(key) {
+      var s = get(key);
       if (s && s.id) update("deletedAttempts", function (m) { m[s.id] = Date.now(); return m; });
-      set("practice", null);
+      set(key, null);
     }
+    function dropPractice() { dropRun("practice"); }
     function setVerified(qid, on) {
       update("verifiedOverrides", function (v) { if (on) v[qid] = Date.now(); else delete v[qid]; return v; });
       update("unverified", function (m) { if (on) delete m[qid]; else m[qid] = Date.now(); return m; });
@@ -257,7 +271,7 @@ App.Store = (function () {
 
     /* รวมข้อมูลจากอีกเครื่องเข้ากับเครื่องนี้ (ไม่ลบของเดิม)
        attempts/reports: รวมโดยไม่ซ้ำ id/เวลา (ยกเว้น attempts ที่เครื่องใดเครื่องหนึ่งลบแล้ว), qstats/flashcards: ใช้รายการที่อัปเดตล่าสุดต่อข้อ,
-       verifiedOverrides: รวมกันตามเวลาล่าสุด, inProgress: ดู App.Exam.mergeProgress, practice: ของเครื่องนี้ก่อน ถ้าไม่มีใช้ของอีกเครื่อง,
+       verifiedOverrides: รวมกันตามเวลาล่าสุด, inProgress: ดู App.Exam.mergeProgress, practice: ของเครื่องนี้ก่อน ถ้าไม่มีใช้ของอีกเครื่อง, daily: ดู laterPlan,
        settings: วุฒิ/ที่มาเฉลย/รอบสอบ/ขนาดแผน ใช้ค่าที่แก้ล่าสุด ส่วนธีมและขนาดตัวอักษรคงของเครื่องนี้
        opts.sync = มาจากคลาวด์ของบัญชีเดียวกัน (ทำตามการล้างข้อมูลจากเครื่องอื่นด้วย) */
     function mergeImport(obj, opts) {
@@ -268,7 +282,7 @@ App.Store = (function () {
         var mineAt = get("clearedAt"), theirAt = +d.clearedAt || 0;
         if (theirAt > mineAt) {
           var kept = after(exportAll().data, theirAt);
-          ["attempts", "qstats", "flashcards", "inProgress", "practice", "verifiedOverrides"].forEach(function (k) { set(k, kept[k]); });
+          ["attempts", "qstats", "flashcards", "inProgress", "practice", "daily", "verifiedOverrides"].forEach(function (k) { set(k, kept[k]); });
           set("clearedAt", theirAt);
         } else if (mineAt > theirAt) d = after(d, mineAt);   // ล้างที่เครื่องนี้แล้วแต่คลาวด์ยังเป็นของเก่า
       }
@@ -299,9 +313,15 @@ App.Store = (function () {
       }
       var done = {}, open = function (s) { return !!run(s) && !gone[s.id] && !done[s.id]; };
       get("attempts").forEach(function (a) { done[a.id] = true; });
-      var pm = get("practice"), pt = open(d.practice) ? d.practice : null, pick = open(pm) ? pm : pt;
-      if (pick && pt && pick.id === pt.id && (pt.savedAt || 0) > (pick.savedAt || 0) && !(App.state && App.state.livePractice === pick.id)) pick = pt;
-      if (pick !== pm) set("practice", pick);
+      var live = function (s) { return !!(s && App.state && App.state.livePractice === s.id); };
+      ["practice", "daily"].forEach(function (k) {
+        var cur = get(k), a = open(cur) ? cur : null, b = open(d[k]) ? d[k] : null, best = a || b;
+        if (a && b && !live(a)) {
+          if (a.id === b.id) best = (b.savedAt || 0) > (a.savedAt || 0) ? b : a;
+          else if (k === "daily") best = laterPlan(a, b);
+        }
+        if (best !== cur) set(k, best);
+      });
       if (Array.isArray(d.reports)) update("reports", function (list) {
         var key = function (r) { return r.qid + "|" + r.at; };
         var seen = {};
@@ -343,11 +363,17 @@ App.Store = (function () {
       return v;
     }
 
+    // ข้อมูลรุ่นเก่า: แผนวันนี้เคยเก็บที่ practice → ย้ายมาที่ daily
+    (function () {
+      var p = get("practice");
+      if (p && p.daily && set("daily", laterPlan(get("daily"), p))) set("practice", null);
+    })();
+
     function clearAll() { KEYS.forEach(function (k) { set(k, null); }); }
 
     return {
       persistent: ok, get: get, set: set, update: update, recordAnswers: recordAnswers,
-      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt, dropProgress: dropProgress, dropPractice: dropPractice, setVerified: setVerified,
+      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt, dropProgress: dropProgress, dropPractice: dropPractice, dropRun: dropRun, setVerified: setVerified,
       exportAll: exportAll, validateImport: validateImport, importAll: importAll, mergeImport: mergeImport, clearAll: clearAll
     };
   }

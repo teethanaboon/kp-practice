@@ -5,17 +5,18 @@
   App.state = App.state || {};
   function newForm(wrong) {
     return {
-      subject: "analytical", topics: [], source: "all",
-      // เฉลยที่ Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน ผู้ใช้เลือกเปิดเองได้ (อาจผิด) · สมุดข้อผิดแสดงทุกข้อที่เคยผิด
-      origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: !!wrong, claude_low: !!wrong },
+      subject: wrong ? "" : "analytical", topics: [], source: "all", view: "list", shown: 20,
+      // เฉลยที่ Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน ผู้ใช้เลือกเปิดเองได้ (อาจผิด) · เหมือนกันทั้งหน้าฝึกและสมุดข้อผิด
+      origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false },
       onlyUnseen: false, onlyWrong: !!wrong, count: 10, custom: 15, feedback: "instant"
     };
   }
   // หน้าฝึกปกติกับสมุดข้อผิดใช้ฟอร์มแยกกัน (เปิดสมุดข้อผิดแล้วต้องไม่ค้างในหน้าฝึก)
   function form(wrong) {
     if (wrong) return App.state.wrongForm || (App.state.wrongForm = newForm(true));
-    if (!App.state.practiceForm) App.state.practiceForm = newForm(false);
-    if (App.state.weakTopics) {  // มาจากปุ่ม "ฝึกหัวข้อที่อ่อน" ในหน้าผล
+    // มาจากปุ่ม "ฝึกหัวข้อนี้" (หน้าผล/ประวัติ): เริ่มฟอร์มใหม่ ไม่ให้ตัวกรองเก่าทำให้เหลือ 0 ข้อ
+    if (!App.state.practiceForm || App.state.weakTopics) App.state.practiceForm = newForm(false);
+    if (App.state.weakTopics) {
       App.state.practiceForm.subject = App.state.weakTopics.subject;
       App.state.practiceForm.topics = App.state.weakTopics.topics;
       delete App.state.weakTopics;
@@ -39,30 +40,29 @@
     var current = store.get("practice");
     if (current && current.questionIds && current.questionIds.length) {
       root.appendChild(el("div", { class: "notice warn" },
-        (current.daily ? "มีแผนประจำวันที่ยังทำไม่จบ" : "มีชุดฝึกที่ยังทำไม่จบ") + " ถ้าเริ่มชุดใหม่ ชุดเดิมจะถูกยกเลิก ",
-        el("a", { class: "btn", href: "#/practice/run", style: "margin-left:8px" }, "กลับไปทำต่อ")));
+        "มีชุดฝึกที่ยังทำไม่จบ (ตอบแล้ว " + Object.keys(current.answers || {}).length + "/" + current.questionIds.length + ") ถ้าเริ่มชุดใหม่ ชุดเดิมจะถูกทิ้ง ",
+        el("button", { class: "btn", type: "button", style: "margin-left:8px", onclick: function () { resumeRun("practice"); } }, "กลับไปทำต่อ")));
     }
 
     var base = { subject: f.subject, source: f.source, origins: f.origins, onlyUnseen: f.onlyUnseen, onlyWrong: f.onlyWrong };
 
-    // วิชา
+    // วิชา (สมุดข้อผิดเลือก "ทุกวิชา" ได้)
     var nOf = {};
     App.CONFIG.subjects.forEach(function (s) { nOf[s.id] = App.Picker.filterPractice(bank.questions, Object.assign({}, base, { subject: s.id }), qstats).length; });
-    if (wrong && !nOf[f.subject]) {  // วิชานี้ไม่มีข้อผิดเหลือ → เปิดวิชาที่มีข้อผิดมากที่สุดให้เลย
-      var most = App.CONFIG.subjects.slice().sort(function (a, b) { return nOf[b.id] - nOf[a.id]; })[0].id;
-      if (nOf[most]) { f.subject = base.subject = most; f.topics = []; }
-    }
+    var nAll = App.CONFIG.subjects.reduce(function (n, s) { return n + nOf[s.id]; }, 0);
     root.appendChild(el("fieldset", null, el("legend", null, "วิชา"),
-      el("div", { class: "choice-chips" }, App.CONFIG.subjects.map(function (s) {
-        var n = nOf[s.id];
-        return chip("radio", "subject", f.subject === s.id, s.name, n, function () {
-          f.subject = s.id; f.topics = []; rerender();
-        }, wrong && !n && f.subject !== s.id);
-      }))));
+      el("div", { class: "choice-chips" },
+        wrong ? chip("radio", "subject", !f.subject, "ทุกวิชา", nAll, function () { f.subject = ""; f.topics = []; rerender(); }) : null,
+        App.CONFIG.subjects.map(function (s) {
+          var n = nOf[s.id];
+          return chip("radio", "subject", f.subject === s.id, s.name, n, function () {
+            f.subject = s.id; f.topics = []; rerender();
+          }, wrong && !n && f.subject !== s.id);
+        }))));
 
     // หัวข้อ
     var topics = App.TOPICS[f.subject] || [];
-    root.appendChild(el("fieldset", null, el("legend", null, "หัวข้อ (ไม่เลือก = ทุกหัวข้อ)"),
+    if (topics.length) root.appendChild(el("fieldset", null, el("legend", null, "หัวข้อ (ไม่เลือก = ทุกหัวข้อ)"),
       el("div", { class: "choice-chips" }, topics.map(function (t) {
         var n = App.Picker.filterPractice(bank.questions, Object.assign({}, base, { topics: [t.id] }), qstats).length;
         var on = f.topics.indexOf(t.id) >= 0;
@@ -72,6 +72,23 @@
           rerender();
         }, n === 0 && !on);
       }))));
+
+    var filters = Object.assign({}, base, { topics: f.topics });
+    var pool = App.Picker.filterPractice(bank.questions, filters, qstats);
+    if (wrong) {
+      // ข้อที่ซ่อนอยู่เพราะเฉลยยังไม่แน่ใจ (ค่าเริ่มต้นเหมือนหน้าฝึกรายหัวข้อ)
+      var hidden = f.origins.claude_medium ? 0 : App.Picker.filterPractice(bank.questions,
+        Object.assign({}, filters, { origins: Object.assign({}, f.origins, { claude_medium: true, claude_low: true }) }), qstats).length - pool.length;
+      if (f.source !== "all") root.appendChild(el("p", { class: "small muted" }, "กรองเฉพาะ" + (f.source === "real" ? "ข้อสอบจริง (จำมา)" : "คลังแนวข้อสอบ") + " ",
+        el("button", { class: "link-btn", type: "button", onclick: function () { f.source = "all"; rerender(); } }, "ดูทุกแหล่ง")));
+      if (hidden > 0) root.appendChild(el("p", { class: "small muted" }, "ซ่อนอยู่ " + hidden + " ข้อที่ Claude คิดเฉลยเองแบบมั่นใจกลาง/ต่ำ ",
+        el("button", { class: "link-btn", type: "button", onclick: function () { f.origins.claude_medium = f.origins.claude_low = true; rerender(); } }, "แสดงด้วย")));
+      root.appendChild(el("div", { class: "tabs", role: "tablist" }, [["list", "อ่านรายการ (" + pool.length + ")"], ["train", "ฝึกทำใหม่"]].map(function (o) {
+        return el("button", { type: "button", role: "tab", class: f.view === o[0] ? "active" : "", "aria-selected": f.view === o[0] ? "true" : "false",
+          onclick: function () { f.view = o[0]; rerender(); } }, o[1]);
+      })));
+      if (f.view === "list") { wrongList(root, pool, f); return; }
+    }
 
     // ตัวกรอง
     root.appendChild(el("fieldset", null, el("legend", null, "ตัวกรอง"),
@@ -119,8 +136,6 @@
         chip("radio", "fb", f.feedback === "instant", "เฉลยทันทีหลังตอบ", null, function () { f.feedback = "instant"; rerender(); }),
         chip("radio", "fb", f.feedback === "end", "เฉลยตอนจบชุด", null, function () { f.feedback = "end"; rerender(); }))));
 
-    var filters = Object.assign({}, base, { topics: f.topics });
-    var pool = App.Picker.filterPractice(bank.questions, filters, qstats);
     var want = function () { return f.count === "custom" ? f.custom : f.count; };
     var short = el("span", { class: "muted" });
     var go = el("button", { class: "btn primary", type: "button", disabled: pool.length === 0, onclick: function () { start(filters, want(), f); } });
@@ -146,41 +161,97 @@
       el("span", null, label, count !== null && count !== undefined ? el("span", { class: "count" }, "(" + count + ")") : null));
   }
 
+  /* สมุดข้อผิดแบบอ่าน: โจทย์ย่อ + คำตอบที่เคยเลือก + เฉลย กดเปิดดูข้อเต็มได้ ไม่ต้องเริ่มชุด */
+  function wrongList(root, pool, f) {
+    var ui = App.ui, picked = {};
+    App.ctx.store.get("attempts").forEach(function (a) {   // คำตอบผิดครั้งล่าสุดของแต่ละข้อ
+      Object.keys(a.answers || {}).forEach(function (id) {
+        var q = App.ctx.bank.get(id);
+        if (q && a.answers[id] && a.answers[id] !== q.answer) picked[id] = { n: a.answers[id], at: a.finishedAt };
+      });
+    });
+    var at = function (q) { return picked[q.id] ? picked[q.id].at : 0; };
+    var list = pool.slice().sort(function (a, b) { return at(b) - at(a); });
+    if (!list.length) { root.appendChild(el("div", { class: "empty" }, "ไม่มีข้อผิดค้างอยู่ตามเงื่อนไขนี้")); return; }
+    list.slice(0, f.shown).forEach(function (q) {
+      var p = picked[q.id], ch = function (n) { return n + ") " + ui.snippet(String(q.choices[n - 1] || "").replace(/\s*\(ขีดเส้นใต้:[^)]*\)\s*$/, ""), 70); };
+      var full = el("details", { class: "fold" }, el("summary", null, "ดูข้อเต็มและคำอธิบาย"));
+      full.addEventListener("toggle", function () {
+        if (!full.open || full.childNodes.length > 1) return;
+        full.appendChild(el("div", null, ui.questionBody(q), ui.choiceList(q, { selected: p && p.n, reveal: true }), ui.answerDetails(q)));
+      });
+      root.appendChild(el("div", { class: "card tight wrong-item" },
+        el("div", { class: "small muted" }, ui.subjectName(q.subject, true) + " · " + ui.topicName(q.subject, q.topic) + (p ? " · " + App.util.thaiDate(p.at) : "")),
+        el("div", null, ui.snippet(q.stem, 140)),
+        el("div", { class: "small" }, el("span", { class: "bad-text" }, "✗ คุณตอบ " + (p && p.n <= q.choices.length ? ch(p.n) : "(ไม่มีบันทึกคำตอบแล้ว)")), el("br"),
+          el("span", { class: "ok-text" }, "✓ เฉลย " + ch(q.answer))),
+        full));
+    });
+    if (list.length > f.shown) root.appendChild(el("div", { class: "btn-row" },
+      el("button", { class: "btn", type: "button", onclick: function () {
+        var y = window.scrollY; f.shown += 20; App.router.render(); window.scrollTo(0, y);
+      } }, "แสดงเพิ่ม (เหลืออีก " + (list.length - f.shown) + " ข้อ)")));
+    ui.toTop();
+  }
+
+  // ถามก่อนทิ้งชุดฝึกที่ตอบค้างไว้ คืน true = เริ่มชุดใหม่ได้
+  async function okToReplace() {
+    var cur = App.ctx.store.get("practice"), done = cur ? Object.keys(cur.answers || {}).length : 0;
+    return !done || App.ui.ask("เริ่มชุดใหม่?", "มีชุดฝึกที่ทำค้างไว้ (ตอบแล้ว " + done + " ข้อ) ถ้าเริ่มชุดใหม่ คำตอบชุดเดิมจะหายและไม่บันทึกเป็นประวัติ", "ทิ้งชุดเดิม เริ่มชุดใหม่", true, "เก็บชุดเดิมไว้");
+  }
+  // กด "ทำต่อ": เปิดที่ข้อแรกที่ยังไม่ได้ตอบ · key = "practice" หรือ "daily"
+  function resumeRun(key) {
+    var store = App.ctx.store, s = store.get(key);
+    if (s) {
+      s.current = App.Plan.firstOpen(s.questionIds.filter(App.ctx.bank.get), s.answers);
+      store.set(key, s);
+    }
+    location.hash = key === "daily" ? "#/plan/run" : "#/practice/run";
+  }
+  App.views.resumeRun = resumeRun;
+  // เริ่มชุดฝึกจากรายการข้อที่กำหนด (เช่น ข้อที่ผิดในชุดสอบ)
+  App.views.practiceWith = async function (qs, filters) {
+    if (qs.length && await okToReplace()) begin(qs, filters, "instant");
+  };
+
   async function start(filters, n, f) {
-    var store = App.ctx.store, cur = store.get("practice");
-    var done = cur ? Object.keys(cur.answers || {}).length : 0;
-    if (done && !await App.ui.ask("เริ่มชุดใหม่?", "มีชุดฝึกที่ทำค้างไว้ (ตอบแล้ว " + done + " ข้อ) ถ้าเริ่มชุดใหม่ คำตอบชุดเดิมจะหายและไม่บันทึกเป็นประวัติ", "เริ่มชุดใหม่")) return;
-    var qs = App.Picker.pickPractice(App.ctx.bank.questions, filters, n, store.get("qstats"));
+    if (!await okToReplace()) return;
+    begin(App.Picker.pickPractice(App.ctx.bank.questions, filters, n, App.ctx.store.get("qstats")), filters, f.feedback);
+  }
+  function begin(qs, filters, feedback) {
+    var store = App.ctx.store;
     if (!qs.length) return;
     store.dropPractice();
     store.set("practice", {
       id: App.util.uid("practice"), mode: "practice", startedAt: Date.now(),
-      feedback: f.feedback, filters: filters, level: store.get("settings").level,
+      feedback: feedback, filters: filters, level: store.get("settings").level,
       questionIds: qs.map(function (q) { return q.id; }), answers: {}, revealed: {}, current: 0
     });
     location.hash = "#/practice/run";
   }
 
   /* หน้าทำข้อสอบโหมดฝึก */
-  App.views.practiceRun = function (root) {
+  App.views.practiceRun = function (root) { runView(root, "practice"); };
+  App.views.planRun = function (root) { runView(root, "daily"); };
+  function runView(root, key) {
     var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
-    var s = store.get("practice");
+    var s = store.get(key);
     ui.setTitle(s && s.daily ? "แผนวันนี้" : "กำลังฝึก");
     if (!s || !s.questionIds || !s.questionIds.length) {
-      root.appendChild(el("div", { class: "empty" }, "ไม่มีชุดฝึกที่ค้างอยู่ ",
-        el("a", { href: "#/practice" }, "เริ่มชุดใหม่")));
+      root.appendChild(key === "daily" ? el("div", { class: "empty" }, "ไม่มีแผนวันนี้ที่ค้างอยู่ ", el("a", { href: "#/" }, "ไปที่แผนวันนี้"))
+        : el("div", { class: "empty" }, "ไม่มีชุดฝึกที่ค้างอยู่ ", el("a", { href: "#/practice" }, "เริ่มชุดใหม่")));
       return;
     }
     // ข้ามข้อที่หายไปจากคลังอย่างเงียบ ๆ
     var qs = s.questionIds.map(bank.get).filter(Boolean);
-    if (!qs.length) { store.dropPractice(); location.hash = "#/practice"; return; }
+    if (!qs.length) { store.dropRun(key); location.hash = key === "daily" ? "#/" : "#/practice"; return; }
     s.current = Math.max(0, Math.min(s.current || 0, qs.length - 1));
     s.answers = s.answers || {}; s.revealed = s.revealed || {};
     var instant = s.feedback === "instant";
     App.state.livePractice = s.id;
     App.router.onLeave(function () { App.state.livePractice = null; });
 
-    function save() { if (clock) clock.flush(); s.savedAt = Date.now(); store.set("practice", s); }
+    function save() { if (clock) clock.flush(); s.savedAt = Date.now(); store.set(key, s); }
     function go(i) { s.current = Math.max(0, Math.min(qs.length - 1, i)); save(); App.router.render(); window.scrollTo(0, 0); }
 
     var q = qs[s.current];
@@ -194,8 +265,8 @@
       window.addEventListener("pagehide", leaving);
       App.router.onLeave(function () {
         clock.stop(); window.removeEventListener("pagehide", leaving);
-        var cur = store.get("practice");   // ไปเมนูอื่นกลางข้อ: เก็บเวลาไว้ (ถ้าชุดนี้ยังไม่จบ)
-        if (cur && cur.id === s.id) store.set("practice", s);
+        var cur = store.get(key);   // ไปเมนูอื่นกลางข้อ: เก็บเวลาไว้ (ถ้าชุดนี้ยังไม่จบ)
+        if (cur && cur.id === s.id) store.set(key, s);
       });
     }
 
@@ -250,10 +321,7 @@
       return el("button", { type: "button", class: cls.join(" "), onclick: function () { go(i); }, "aria-label": "ไปข้อ " + (i + 1) }, String(i + 1));
     })));
 
-    root.appendChild(el("p", { class: "small muted" },
-      "คีย์ลัด: ", el("span", { class: "kbd" }, "1"), "–", el("span", { class: "kbd" }, String(Math.max(2, q.choices.length))),
-      " เลือกตัวเลือก · ", el("span", { class: "kbd" }, "←"), " ", el("span", { class: "kbd" }, "→"), " เปลี่ยนข้อ",
-      instant ? [" · ", el("span", { class: "kbd" }, "Enter"), " ข้อถัดไป"] : null));
+    root.appendChild(ui.keyHint(instant ? [["Enter", "ข้อถัดไป"]] : null));
 
     App.router.setKeyHandler(function (e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -267,16 +335,16 @@
     async function finishAsk() {
       var left = qs.length - answered;
       if (!answered) {   // ยังไม่ตอบสักข้อ: ไม่มีผลให้บันทึก
-        if (!await ui.ask("ยกเลิกชุดนี้?", "ยังไม่ได้ตอบสักข้อ จึงไม่มีผลให้ดู ชุดนี้จะถูกยกเลิกและไม่บันทึกเป็นประวัติ", "ยกเลิกชุดนี้")) return;
+        if (!await ui.ask("ทิ้งชุดนี้?", "ยังไม่ได้ตอบสักข้อ จึงไม่มีผลให้ดู ชุดนี้จะถูกทิ้งและไม่บันทึกเป็นประวัติ", "ทิ้งชุดนี้", true, "ทำต่อ")) return;
         if (clock) clock.stop();
-        store.dropPractice();
+        store.dropRun(key);
         location.hash = s.daily ? "#/" : "#/practice";
         return;
       }
-      if (left > 0 && !await ui.ask("จบชุดนี้เลยไหม?", "ยังไม่ได้ตอบ " + left + " ข้อ", "จบชุดและดูผล")) return;
+      if (left > 0 && !await ui.ask("จบชุดนี้เลยไหม?", "ยังไม่ได้ตอบ " + left + " ข้อ จบแล้วกลับมาทำข้อที่เหลือในชุดนี้ไม่ได้", "จบชุดและดูผล", false, "ทำต่อ")) return;
       if (store.findAttempt(s.id)) {  // กดซ้ำ หรือชุดนี้ส่งจากอีกเครื่อง/อีกแท็บไปแล้ว
         if (clock) clock.stop();
-        store.set("practice", null);
+        store.set(key, null);
         location.hash = "#/review/" + s.id;
         return;
       }
@@ -301,8 +369,8 @@
       store.addAttempt(attempt);
       if (!store.findAttempt(attempt.id)) return;  // บันทึกไม่ได้ (App.onSaveFail แจ้งแล้ว) ยังไม่ทิ้งชุดนี้
       store.recordAnswers(qs, s.answers, now);
-      store.set("practice", null);
+      store.set(key, null);
       location.hash = "#/review/" + attempt.id;
     }
-  };
+  }
 })();

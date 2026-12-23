@@ -1,8 +1,8 @@
-/* ทบทวนความรู้ (flashcard) #/flashcards — SPEC 3.7
+/* บัตรคำถาม (flashcard) #/flashcards — SPEC 3.7
    ใช้ข้อ recall_only (มีคำถาม+คำตอบ ไม่มีตัวเลือก) ไม่ถูกนำไปคิดคะแนน */
 App.views.flashcards = function (root) {
   var el = App.util.el, ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
-  ui.setTitle("ทบทวนความรู้");
+  ui.setTitle("บัตรคำถาม");
   App.state = App.state || {};
   var rerender = function () { App.router.render(); };
 
@@ -15,7 +15,7 @@ App.views.flashcards = function (root) {
     var state = store.get("flashcards");
     var all = App.Flash.cards(bank.questions);
 
-    root.appendChild(el("h1", null, "ทบทวนความรู้ (บัตรคำถาม)"));
+    root.appendChild(el("h1", null, "บัตรคำถาม"));
     root.appendChild(el("p", { class: "small muted" },
       "ข้อที่ผู้สอบจำมาได้แค่คำถามกับคำตอบ ไม่มีตัวเลือก (ส่วนใหญ่เป็นกฎหมาย) อ่านคำถาม นึกคำตอบในใจ แล้วกดดูคำตอบ " +
       "ใบที่ยังจำไม่ได้จะวนกลับมาบ่อยกว่า · ไม่นับคะแนน"));
@@ -81,7 +81,7 @@ App.views.flashcards = function (root) {
     if (!q) { App.state.flash = App.Flash.answer(s, true); return rerender(); }
 
     root.appendChild(el("div", { class: "btn-row", style: "align-items:center" },
-      el("h1", { style: "margin:0" }, "ทบทวนความรู้"),
+      el("h1", { style: "margin:0" }, "บัตรคำถาม"),
       el("span", { class: "spacer" }),
       el("span", { class: "muted" }, "ใบที่ " + (s.pos + 1) + " / " + s.queue.length),
       el("button", { class: "btn", type: "button", onclick: function () { App.state.flash = null; rerender(); } }, "เลิกทบทวน")));
@@ -99,7 +99,7 @@ App.views.flashcards = function (root) {
         el("button", { class: "btn ok-btn big", type: "button", onclick: function () { rateIt(true); } }, "✓ จำได้ (1)")));
     }
     root.appendChild(card);
-    root.appendChild(el("p", { class: "small muted" }, "คีย์ลัด: Space = ดูคำตอบ · 1 หรือ → = จำได้ · 2 หรือ ← = ยังจำไม่ได้"));
+    root.appendChild(el("p", { class: "small muted key-hint" }, "คีย์ลัด: Space = ดูคำตอบ · 1 หรือ → = จำได้ · 2 หรือ ← = ยังจำไม่ได้"));
 
     App.router.setKeyHandler(function (e) {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;

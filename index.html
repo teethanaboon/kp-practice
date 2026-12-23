@@ -15,10 +15,26 @@
       <nav class="nav" id="mainnav" aria-label="เมนูหลัก">
         <a href="#/" data-nav="home">หน้าแรก</a>
         <a href="#/exam" data-nav="exam">สอบเสมือนจริง</a>
-        <a href="#/practice" data-nav="practice">ฝึกรายหัวข้อ</a>
+        <div class="nav-group">
+          <button class="nav-drop" type="button" aria-expanded="false" aria-controls="nav-practice">ฝึก</button>
+          <div class="nav-sub" id="nav-practice">
+            <div class="nav-head">ฝึก</div>
+            <a href="#/practice" data-nav="practice">ฝึกรายหัวข้อ</a>
+            <a href="#/wrongbook" data-nav="wrongbook">สมุดข้อผิด</a>
+            <a href="#/rounds" data-nav="rounds">ข้อสอบจริงรายรอบ</a>
+            <a href="#/flashcards" data-nav="flashcards">บัตรคำถาม</a>
+          </div>
+        </div>
         <a href="#/history" data-nav="history">ประวัติ</a>
-        <a href="#/data" data-nav="data">ข้อมูลของฉัน</a>
-        <a href="#/about" data-nav="about">เกี่ยวกับ</a>
+        <div class="nav-group nav-account">
+          <button class="nav-drop" type="button" aria-expanded="false" aria-controls="nav-account">เพิ่มเติม</button>
+          <div class="nav-sub" id="nav-account">
+            <div class="nav-head">เพิ่มเติม</div>
+            <a href="#/data" data-nav="data">ข้อมูลของฉัน</a>
+            <a href="#/settings" data-nav="settings">ตั้งค่า</a>
+            <a href="#/about" data-nav="about">เกี่ยวกับ</a>
+          </div>
+        </div>
       </nav>
     </div>
   </header>

@@ -34,7 +34,7 @@
     var s = App.Exam.settle(store.get("inProgress"), dev);
     if (!s) { App.router.render(); return; }
     if (s.running && Date.now() - App.Exam.savedOf(s) < 3 * 60000 &&
-      !await App.ui.ask("ย้ายมาทำต่อที่เครื่องนี้?", "การสอบนี้เพิ่งเปิดทำอยู่ที่อีกเครื่อง ถ้าทำต่อที่นี่ เครื่องเดิมจะหยุดเอง คำตอบที่ซิงก์แล้วมาครบ", "ทำต่อที่เครื่องนี้")) return;
+      !await App.ui.ask("ย้ายมาทำต่อที่เครื่องนี้?", "การสอบนี้เพิ่งเปิดทำอยู่ที่อีกเครื่อง ถ้าทำต่อที่นี่ เครื่องเดิมจะหยุดเอง คำตอบที่ซิงก์แล้วมาครบ", "ทำต่อที่เครื่องนี้", false, "ให้เครื่องเดิมทำต่อ")) return;
     s = App.Exam.claim(App.Exam.resume(s, Date.now()), dev, Date.now());
     store.set("inProgress", s);
     App.Exam.beat(s.id, Date.now());
@@ -54,25 +54,42 @@
     if (cur && cur.questionIds && cur.questionIds.length) {
       root.appendChild(pendingNotice(cur,
         el("button", { class: "btn danger", type: "button", style: "margin-left:8px", onclick: async function () {
-          if (!await ui.ask("ยกเลิกการสอบที่ค้างอยู่?", "คำตอบที่ทำไว้จะหายและไม่บันทึกเป็นประวัติ", "ยกเลิกการสอบนี้", true)) return;
+          if (!await ui.ask("ทิ้งการสอบที่ค้างอยู่?", "คำตอบที่ทำไว้จะหายและไม่บันทึกเป็นประวัติ เรียกคืนไม่ได้", "ทิ้งชุดนี้", true, "เก็บไว้ก่อน")) return;
           store.dropProgress(); App.router.render();
-        } }, "ยกเลิกชุดนี้")));
+        } }, "ทิ้งชุดนี้")));
     }
 
+    var hasCur = !!(cur && cur.questionIds && cur.questionIds.length);
     var level = App.CONFIG.levels.filter(function (l) { return l.id === settings.level; })[0];
+    var pool = App.Exam.checkPool(bank.questions, App.CONFIG, settings.mockOrigins);
     root.appendChild(el("div", { class: "card" },
-      el("p", null, "100 ข้อ (คิดวิเคราะห์ 50 · อังกฤษ 25 · กฎหมาย/ข้าราชการที่ดี 25) เวลา 3 ชั่วโมง คะแนนเต็ม 200 ไม่หักคะแนนข้อผิด"),
-      el("p", { class: "small muted" }, "เกณฑ์ผ่านตามวุฒิ " + (level ? level.name : "") + ": " +
-        subjectsOf().map(function (s) { return s.short + " " + s.passPct[settings.level] + "%"; }).join(" · ") +
-        " (ต้องผ่านทุกวิชา) · เปลี่ยนวุฒิได้ที่หน้าแรกหรือ ", el("a", { href: "#/settings" }, "ตั้งค่า")),
-      el("ul", { class: "small" },
-        el("li", null, "ระหว่างสอบเมนูจะถูกซ่อน กด \"⏸ พักสอบ\" เพื่อออกได้ เวลาจะหยุดและคำตอบไม่หาย กลับมากดทำต่อเมื่อไรจึงนับเวลาต่อ (ปิดแท็บหรือรีเฟรชก็พักให้อัตโนมัติ)" + (online() ? " และย้ายไปทำต่อเครื่องอื่นได้" : "")),
-        el("li", null, "หมดเวลาแล้วส่งอัตโนมัติ · ในสนามจริงพักไม่ได้ ถ้าอยากซ้อมให้เหมือนจริงควรทำรวดเดียว"),
-        el("li", null, "ไม่เฉลยระหว่างสอบ ดูเฉลยได้หลังส่ง"),
-        el("li", null, "คีย์ลัด: 1–5 เลือกตัวเลือก · ← → เปลี่ยนข้อ · F ทำเครื่องหมาย"),
-        el("li", null, "จัดชุดตามหลักสูตรการสอบ ก.พ. 2570: คิดวิเคราะห์ 50 (คณิต 35 + ไทย 15) · อังกฤษ 25 · กฎหมาย 25 แยกตามหัวข้อด้านล่าง"))));
+      el("button", { class: "btn big" + (hasCur ? "" : " primary"), type: "button", disabled: pool.every(function (p) { return !p.have; }), onclick: async function () {
+        if (hasCur && !await ui.ask("เริ่มชุดใหม่?", "มีการสอบที่ค้างอยู่ ถ้าเริ่มชุดใหม่ ชุดเดิมและคำตอบที่ทำไว้จะหายและไม่บันทึกเป็นประวัติ",
+          "ทิ้งชุดเดิม เริ่มชุดใหม่", true, "เก็บชุดเดิมไว้")) return;
+        var st = App.Exam.createMock(bank.questions, App.CONFIG, { origins: settings.mockOrigins, attempts: store.get("attempts") });
+        store.dropProgress();
+        store.set("inProgress", App.Exam.claim(st, App.Exam.device(), Date.now()));
+        App.state.scratch = "";
+        location.hash = "#/exam/run";
+      } }, hasCur ? "เริ่มสอบชุดใหม่ (3 ชั่วโมง)" : "เริ่มสอบ (3 ชั่วโมง)"),
+      el("ul", { class: "exam-brief" },
+        el("li", null, "100 ข้อ 3 ชั่วโมง เต็ม 200 คะแนน ไม่หักคะแนนข้อผิด · ดูเฉลยได้หลังส่ง"),
+        el("li", null, "เกณฑ์ผ่าน" + (level ? "วุฒิ " + level.name : "") + ": " +
+          subjectsOf().map(function (s) { return s.short + " " + s.passPct[settings.level] + "%"; }).join(" · ") + " (ต้องผ่านทุกวิชา) ",
+          el("a", { href: "#/settings" }, "เปลี่ยนวุฒิ")),
+        el("li", null, "พักได้ เวลาหยุดนับและคำตอบไม่หาย" + (online() ? " ทำต่อเครื่องอื่นได้" : "") + " · หมดเวลาแล้วส่งให้อัตโนมัติ"))));
+    pool.filter(function (p) { return p.short; }).forEach(function (p) {
+      var s = subjectsOf().filter(function (x) { return x.id === p.subject; })[0];
+      root.appendChild(el("div", { class: "notice warn" },
+        "คลัง" + s.short + "มี " + p.have + " ข้อ ไม่ถึง " + p.need + " ข้อ ชุดนี้จะมี" + s.short + " " + p.have +
+        " ข้อ และคิดคะแนนเทียบเป็นเต็ม " + s.fullScore));
+    });
 
-    // ผังข้อสอบ: จำนวนข้อต่อหัวข้อ และจำนวนที่สุ่มได้ในคลัง
+    // ผังข้อสอบ: จำนวนข้อต่อหัวข้อ และจำนวนที่สุ่มได้ในคลัง (พับไว้)
+    var fold = el("details", { class: "fold card tight" }, el("summary", null, "ดูผังข้อสอบ"));
+    root.appendChild(fold);
+    fold.appendChild(ui.keyHint([["F", "ทำเครื่องหมาย"]]));
+    fold.appendChild(el("p", { class: "small muted" }, "จัดชุดตามหลักสูตรการสอบ ก.พ. 2570: คิดวิเคราะห์ 50 (คณิต 35 + ไทย 15) · อังกฤษ 25 · กฎหมาย 25"));
     var bp = App.CONFIG.blueprint || [];
     if (bp.length) {
       var have = {};
@@ -82,8 +99,7 @@
         if (b) have[b] = (have[b] || 0) + 1;
       });
       var lastSec = null;
-      root.appendChild(el("h2", null, "ผังข้อสอบที่ใช้จัดชุด"));
-      root.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+      fold.appendChild(el("div", { class: "table-wrap" }, el("table", null,
         el("thead", null, el("tr", null, el("th", null, "วิชา / หัวข้อ"), el("th", { class: "num" }, "ข้อในชุดสอบ"), el("th", { class: "num" }, "สุ่มได้ในคลัง"))),
         el("tbody", null, bp.map(function (b) {
           var head = (b.section || ui.subjectName(b.subject, true));
@@ -98,40 +114,22 @@
           return rows;
         })))));
       var lack = bp.filter(function (b) { return (have[b.id] || 0) < b.n; });
-      if (lack.length) root.appendChild(el("p", { class: "small muted" },
+      if (lack.length) fold.appendChild(el("p", { class: "small muted" },
         "หัวข้อที่คลังยังไม่พอ (" + lack.map(function (b) { return b.name; }).join(", ") + ") จะเติมด้วยข้ออื่นในวิชาเดียวกันให้ครบจำนวน"));
     }
-
-    var pool = App.Exam.checkPool(bank.questions, App.CONFIG, settings.mockOrigins);
-    var shorts = pool.filter(function (p) { return p.short; });
-    root.appendChild(el("div", { class: "table-wrap" }, el("table", null,
+    fold.appendChild(el("div", { class: "table-wrap" }, el("table", null,
       el("thead", null, el("tr", null, el("th", null, "วิชา"), el("th", { class: "num" }, "ข้อที่สุ่มได้ในคลัง"), el("th", { class: "num" }, "ชุดสอบใช้"))),
       el("tbody", null, pool.map(function (p) {
         return el("tr", null, el("td", null, ui.subjectName(p.subject)), el("td", { class: "num" }, p.have), el("td", { class: "num" }, p.need));
       })))));
-    shorts.forEach(function (p) {
-      var s = subjectsOf().filter(function (x) { return x.id === p.subject; })[0];
-      root.appendChild(el("div", { class: "notice warn" },
-        "คลัง" + s.short + "มี " + p.have + " ข้อ ไม่ถึง " + p.need + " ข้อ ชุดนี้จะมี" + s.short + " " + p.have +
-        " ข้อ และคิดคะแนนเทียบเป็นเต็ม " + s.fullScore));
-    });
     var o = settings.mockOrigins;
-    root.appendChild(el("p", { class: "small muted" }, "ใช้ข้อที่เฉลยมาจากต้นทาง" +
+    fold.appendChild(el("p", { class: "small muted" }, "ใช้ข้อที่เฉลยมาจากต้นทาง" +
       (o.claude_high ? " + เฉลยที่ Claude คิดเอง (มั่นใจสูง)" : "") + (o.claude_medium ? " + (มั่นใจกลาง)" : "") + (o.claude_low ? " + (มั่นใจต่ำ)" : "") +
       " · ไม่ใช้ข้อที่โจทย์/ตัวเลือกในต้นฉบับผิด ข้อที่มีไม่ถึง 4 ตัวเลือก และข้อซ้ำ (ปรับได้ที่ ", el("a", { href: "#/settings" }, "ตั้งค่า"), ")"));
 
     root.appendChild(el("div", { class: "btn-row" },
-      el("button", { class: "btn primary", type: "button", disabled: pool.every(function (p) { return !p.have; }), onclick: async function () {
-        if (cur && cur.questionIds && cur.questionIds.length &&
-          !await ui.ask("เริ่มชุดใหม่?", "มีการสอบที่ค้างอยู่ ถ้าเริ่มชุดใหม่ ชุดเดิมและคำตอบที่ทำไว้จะถูกยกเลิก", "เริ่มชุดใหม่", true)) return;
-        var st = App.Exam.createMock(bank.questions, App.CONFIG, { origins: settings.mockOrigins, attempts: store.get("attempts") });
-        store.dropProgress();
-        store.set("inProgress", App.Exam.claim(st, App.Exam.device(), Date.now()));
-        App.state.scratch = "";
-        location.hash = "#/exam/run";
-      } }, "เริ่มสอบ (3 ชั่วโมง)"),
       el("a", { class: "btn", href: "#/rounds" }, "ข้อสอบจริงรายรอบ"),
-      el("a", { class: "btn", href: "#/history" }, "ประวัติคะแนน")));
+      el("a", { class: "btn", href: "#/history" }, "ประวัติ")));
   };
 
   /* ---------- หน้าทำข้อสอบ (ใช้ทั้งสอบเสมือนจริงและรายรอบ) ---------- */
@@ -194,16 +192,24 @@
     var isRound = s.mode === "round";
     var setTitle = isRound ? (bank.set(s.setId) || {}).title : null;
 
-    // แถบบน: ข้อ/ทั้งหมด วิชา ตัวจับเวลา
+    // แถบบน: ข้อ/ทั้งหมด วิชา ตัวจับเวลา และปุ่มที่ใช้บ่อย (ส่งคำตอบอยู่ที่นี่ ไม่ติดกับ "ข้อถัดไป")
+    var isLast = s.current === qs.length - 1;
     var timerEl = el("span", { class: "timer", "aria-live": "off" }, s.endAt ? App.Timer.format(App.Timer.remainingSec(s.endAt, Date.now())) : "ไม่จับเวลา");
     var warnEl = el("div", { class: "notice warn", style: "display:none", role: "status" });
+    if (App.state.scratchOpen === undefined) App.state.scratchOpen = !!settings.scratchpad;
+    var sheetBtn = el("button", { class: "btn small sheet-btn", type: "button", "aria-expanded": "false", "aria-controls": "exam-nav", onclick: function () { sheet(true); } },
+      "ตารางข้อ (ตอบแล้ว " + sm.answered + "/" + sm.total + ")");
     root.appendChild(el("div", { class: "runbar exam-bar" },
-      el("strong", null, (isRound ? "รายรอบ · " : "") + "ข้อ " + (s.current + 1) + "/" + qs.length),
-      el("span", { class: "badge primary" }, ui.subjectName(q.subject, true)),
+      el("strong", { class: "nowrap" }, (isRound ? "รายรอบ · " : "") + "ข้อ " + (s.current + 1) + "/" + qs.length),
+      el("span", { class: "badge primary bar-subject" }, ui.subjectName(q.subject, true)),
       el("span", { class: "spacer" }),
-      el("span", { class: "small muted nowrap" }, "ตอบแล้ว " + sm.answered + "/" + sm.total),
       timerEl,
-      el("button", { class: "btn small pause-btn", type: "button", onclick: function () { pauseAsk("#/exam"); } }, "⏸ พักสอบ")));
+      el("div", { class: "bar-tools" },
+        sheetBtn,
+        el("button", { class: "btn small" + (App.state.scratchOpen ? " on" : ""), type: "button", "aria-pressed": App.state.scratchOpen ? "true" : "false", "aria-label": App.state.scratchOpen ? "ซ่อนกระดาษทด" : "เปิดกระดาษทด",
+          onclick: function () { App.state.scratchOpen = !App.state.scratchOpen; App.state.scratchFocus = App.state.scratchOpen; App.router.render(); } }, "✎ ทด"),
+        el("button", { class: "btn small pause-btn", type: "button", "aria-label": "พักสอบ", onclick: function () { pauseAsk("#/exam"); } }, "⏸ พัก"),
+        el("button", { class: "btn small submit-btn" + (isLast ? " primary" : ""), type: "button", onclick: submitAsk }, "ส่งคำตอบ"))));
     root.appendChild(warnEl);
     if (isRound && s.current === 0) root.appendChild(el("p", { class: "small muted" },
       (setTitle || s.setId) + " · ข้อสอบชุดนี้เป็นข้อสอบที่ผู้สอบจำมา อาจคลาดเคลื่อน"));
@@ -214,57 +220,65 @@
       noKey ? el("div", null, el("span", { class: "badge" }, "ไม่มีเฉลย (ไม่นับคะแนน)")) : null,
       ui.questionBody(q, "ข้อ " + (s.current + 1)),
       ui.choiceList(q, { selected: s.answers[q.id], reveal: false, onPick: pick }));
-    root.appendChild(card);
+    var main = el("div", { class: "exam-main" }, card);
 
-    root.appendChild(el("div", { class: "btn-row" },
+    // กระดาษทด (ไม่บันทึก) เปิด/ปิดจากแถบบน
+    if (App.state.scratchOpen) {
+      var scratch = el("textarea", { class: "scratch", rows: "4", placeholder: "กระดาษทด (ไม่บันทึก)", "aria-label": "กระดาษทด",
+        oninput: function (e) { App.state.scratch = e.target.value; } });
+      scratch.value = App.state.scratch || "";
+      main.appendChild(scratch);
+    }
+
+    main.appendChild(el("div", { class: "btn-row" },
       el("button", { class: "btn", type: "button", disabled: s.current === 0, onclick: function () { go(s.current - 1); } }, "← ข้อก่อนหน้า"),
       el("button", { class: "btn" + (s.flagged[q.id] ? " primary" : ""), type: "button", onclick: function () { App.Exam.toggleFlag(s, q.id); rerender(); } },
         s.flagged[q.id] ? "⚑ เลิกทำเครื่องหมาย" : "⚑ ทำเครื่องหมาย"),
       el("button", { class: "btn", type: "button", disabled: s.answers[q.id] === undefined, onclick: function () { App.Exam.clearAnswer(s, q.id); rerender(); } }, "ล้างคำตอบ"),
       el("span", { class: "spacer" }),
-      s.current < qs.length - 1 ? el("button", { class: "btn primary", type: "button", onclick: function () { go(s.current + 1); } }, "ข้อถัดไป →") : null,
-      el("button", { class: "btn" + (s.current === qs.length - 1 ? " primary" : ""), type: "button", onclick: submitAsk }, "ส่งคำตอบ")));
+      isLast ? el("button", { class: "btn primary", type: "button", onclick: submitAsk }, "ส่งคำตอบ")
+        : el("button", { class: "btn primary", type: "button", onclick: function () { go(s.current + 1); } }, "ข้อถัดไป →")));
+    main.appendChild(ui.keyHint([["F", "ทำเครื่องหมาย"]]));
 
-    // แผงเลขข้อ แยกกลุ่มตามวิชา
-    var nav = el("div", { class: "exam-nav" });
+    // ตารางเลขข้อ แยกกลุ่มตามวิชา: จอกว้างอยู่ด้านขวา จอแคบเป็นแผ่นเปิดจากด้านล่าง
+    var nav = el("div", { class: "exam-side", id: "exam-nav", role: "group", "aria-label": "ตารางเลขข้อ" });
+    nav.appendChild(el("div", { class: "side-head" }, el("strong", null, "ตอบแล้ว " + sm.answered + "/" + sm.total),
+      el("button", { class: "btn small sheet-close", type: "button", onclick: function () { sheet(false); } }, "✕ ปิด")));
+    nav.appendChild(el("div", { class: "small muted" }, [["answered", "ตอบแล้ว"], ["flagged", "ทำเครื่องหมาย"], ["", "ยังไม่ทำ"]].map(function (l) {
+      return el("span", { class: "legend-item" }, el("span", { class: "legend " + l[0] }), " " + l[1]);
+    })));
     subjectsOf().forEach(function (sub) {
       var items = [];
       qs.forEach(function (x, i) { if (x.subject === sub.id) items.push({ x: x, i: i }); });
       if (!items.length) return;
-      nav.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, sub.name + " (" + items.length + " ข้อ)"));
+      nav.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, sub.short + " (" + items.length + " ข้อ)"));
       nav.appendChild(el("div", { class: "navgrid" }, items.map(function (it) {
-        var cls = [];
-        if (s.answers[it.x.id] !== undefined) cls.push("answered");
-        if (s.flagged[it.x.id]) cls.push("flagged");
+        var cls = [], ans = s.answers[it.x.id] !== undefined, flag = !!s.flagged[it.x.id];
+        if (ans) cls.push("answered");
+        if (flag) cls.push("flagged");
         if (it.i === s.current) cls.push("current");
-        return el("button", { type: "button", class: cls.join(" "), onclick: function () { go(it.i); }, "aria-label": "ไปข้อ " + (it.i + 1) }, String(it.i + 1));
+        return el("button", { type: "button", class: cls.join(" "), onclick: function () { go(it.i); }, "aria-current": it.i === s.current ? "true" : null,
+          "aria-label": "ไปข้อ " + (it.i + 1) + (ans ? " ตอบแล้ว" : " ยังไม่ตอบ") + (flag ? " ทำเครื่องหมาย" : "") }, String(it.i + 1));
       })));
     });
-    root.appendChild(el("div", { class: "card tight" }, nav,
-      el("div", { class: "small muted", style: "margin-top:6px" },
-        el("span", { class: "legend answered" }), " ตอบแล้ว ",
-        el("span", { class: "legend flagged" }), " ทำเครื่องหมาย ",
-        el("span", { class: "legend" }), " ยังไม่ทำ")));
-
-    // กระดาษทด (ไม่บันทึก)
-    if (App.state.scratchOpen === undefined) App.state.scratchOpen = !!settings.scratchpad;
-    var scratch = App.state.scratchOpen ? el("textarea", {
-      class: "scratch", rows: "4", placeholder: "กระดาษทด (ไม่บันทึก)", "aria-label": "กระดาษทด",
-      oninput: function (e) { App.state.scratch = e.target.value; }
-    }) : null;
-    if (scratch) scratch.value = App.state.scratch || "";
-    root.appendChild(el("div", { class: "btn-row" },
-      el("button", { class: "btn ghost", type: "button", onclick: function () { App.state.scratchOpen = !App.state.scratchOpen; App.router.render(); } },
-        App.state.scratchOpen ? "ซ่อนกระดาษทด" : "เปิดกระดาษทด"),
-      el("span", { class: "small muted" }, "คีย์ลัด: ", el("span", { class: "kbd" }, "1"), "–", el("span", { class: "kbd" }, String(Math.max(2, q.choices.length))),
-        " เลือก · ", el("span", { class: "kbd" }, "←"), " ", el("span", { class: "kbd" }, "→"), " เปลี่ยนข้อ · ", el("span", { class: "kbd" }, "F"), " ทำเครื่องหมาย")));
-    if (scratch) root.appendChild(scratch);
+    var back = el("div", { class: "sheet-back", onclick: function () { sheet(false); } });
+    root.appendChild(el("div", { class: "exam-layout" }, main, back, nav));
+    var curBtn = nav.querySelector("button.current");
+    function showCurrent() { if (curBtn) nav.scrollTop = Math.max(0, curBtn.offsetTop - nav.clientHeight / 2); }
+    showCurrent();
+    function sheet(open) {
+      nav.classList.toggle("open", open); back.classList.toggle("open", open);
+      sheetBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) { showCurrent(); if (curBtn) curBtn.focus({ preventScroll: true }); } else sheetBtn.focus({ preventScroll: true });
+    }
+    if (App.state.scratchFocus) { App.state.scratchFocus = false; if (scratch) { scratch.focus(); scratch.scrollIntoView({ block: "nearest" }); } }
 
     function pick(n) { App.Exam.setAnswer(s, q.id, n); rerender(); }
 
     App.router.setKeyHandler(function (e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       var k = e.key;
+      if (k === "Escape" && nav.classList.contains("open")) { e.preventDefault(); sheet(false); return; }
       if (/^[1-6]$/.test(k) && +k <= q.choices.length) { e.preventDefault(); pick(+k); }
       else if (k === "ArrowRight") { e.preventDefault(); if (s.current < qs.length - 1) go(s.current + 1); }
       else if (k === "ArrowLeft") { e.preventDefault(); if (s.current > 0) go(s.current - 1); }
@@ -303,19 +317,20 @@
 
     // ออกระหว่างสอบ = พักสอบ (หยุดเวลา คำตอบไม่หาย) target = หน้าที่จะไป
     function pauseAsk(target) {
-      var x = App.Exam.summary(s);
+      var x = App.Exam.summary(s), asked = Date.now();   // กดยืนยันพัก = เวลาหยุดตั้งแต่ตอนเปิดกล่องนี้
       App.ui.modal({
         title: "พักสอบและออกจากหน้านี้?",
         body: [
-          el("div", { class: "notice ok" }, "คำตอบที่ทำไว้ " + x.answered + " ข้อไม่หาย" + (s.endAt ? " และเวลาจะหยุดนับ" : "")),
+          el("div", { class: "notice ok" }, "คำตอบที่ทำไว้ " + x.answered + " ข้อไม่หาย" + (s.endAt ? " และเวลาจะหยุดนับตั้งแต่ตอนที่เปิดกล่องนี้" : "")),
           el("p", null, "กลับมากด \"ทำต่อ\" ได้ที่หน้าแรกหรือหน้าสอบเสมือนจริง" + (s.endAt ? " เวลาจะเริ่มนับต่อจากเดิม" : "")),
           el("p", { class: "small muted" }, whereText())
         ],
         buttons: [{ text: "พักสอบและออก", value: "pause" }, { text: "ทำข้อสอบต่อ", value: "cancel", primary: true, focus: true }]
       }).then(function (v) {
         if (v !== "pause" || done) return;
-        App.Exam.pause(s, Date.now());
         save();
+        App.Exam.pause(s, asked);
+        store.set("inProgress", s);
         if (online()) App.Online.syncNow();   // ส่งขึ้นคลาวด์ทันที เผื่อไปทำต่อเครื่องอื่นเลย
         App.router.setGuard(null);
         location.hash = target === "#/exam/run" ? "#/exam" : target;
@@ -332,7 +347,7 @@
       });
       var rem = s.endAt ? App.Timer.remainingSec(s.endAt, Date.now()) : null;
       App.ui.modal({
-        title: "ส่งคำตอบ?",
+        title: "ส่งคำตอบและดูผล?",
         body: [
           el("div", { class: "grid cols-3 stats", style: "margin:8px 0" },
             el("div", { class: "stat" }, el("div", { class: "num" }, String(x.answered)), el("div", { class: "lbl" }, "ตอบแล้ว")),
@@ -424,14 +439,14 @@
           var last = attempts.filter(function (a) { return a.mode === "round" && a.setId === x.set_id; }).slice(-1)[0];
           var timed = App.state.roundsTimed === "timed";
           return el("tr", null,
-            el("td", null, x.title, nClaude ? el("span", { class: "badge warn", style: "margin-left:6px" }, "เฉลย Claude " + nClaude + " ข้อ") : null,
+            el("td", null, x.title, nClaude ? el("div", { class: "small muted" }, "Claude คิดเฉลยเอง " + nClaude + " ข้อ") : null,
               last ? el("div", { class: "small muted" }, "ล่าสุด " + App.util.thaiDate(last.finishedAt) + " ถูก " +
                 last.scores.correct + "/" + last.scores.total + " ", el("a", { href: "#/review/" + last.id }, "ดูเฉลย")) : null),
             el("td", { class: "num nowrap" }, qs.length + " ข้อ", nKey < qs.length ? el("div", { class: "small muted" }, "มีเฉลย " + nKey) : null),
             el("td", { class: "nowrap" }, el("button", { class: "btn", type: "button", disabled: !qs.length, onclick: async function () {
               var cur = store.get("inProgress");
               if (cur && cur.questionIds && cur.questionIds.length &&
-                !await ui.ask("เริ่มชุดใหม่?", "มีการสอบที่ค้างอยู่ ถ้าเริ่มชุดนี้ ชุดเดิมและคำตอบที่ทำไว้จะถูกยกเลิก", "เริ่มชุดใหม่", true)) return;
+                !await ui.ask("เริ่มชุดใหม่?", "มีการสอบที่ค้างอยู่ ถ้าเริ่มชุดนี้ ชุดเดิมและคำตอบที่ทำไว้จะหายและไม่บันทึกเป็นประวัติ", "ทิ้งชุดเดิม เริ่มชุดนี้", true, "เก็บชุดเดิมไว้")) return;
               store.dropProgress();
               store.set("inProgress", App.Exam.claim(App.Exam.createRound(bank.questions, x.set_id, timed, App.CONFIG), App.Exam.device(), Date.now()));
               App.state.scratch = "";

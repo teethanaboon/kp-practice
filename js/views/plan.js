@@ -9,20 +9,20 @@
 
   // เริ่มชุดประจำวัน n ข้อ (ใช้หน้าทำข้อสอบของโหมดฝึก)
   async function start(n, goal, seed) {
-    var store = App.ctx.store, cur = store.get("practice"), now = Date.now();
+    var store = App.ctx.store, cur = store.get("daily"), now = Date.now();
     if (cur && cur.questionIds && cur.questionIds.length && Object.keys(cur.answers || {}).length &&
-      !await App.ui.ask("เริ่มแผนวันนี้?", "มีชุดฝึกที่ยังทำไม่จบ ถ้าเริ่มแผนวันนี้ ชุดเดิมและคำตอบที่ทำไว้จะถูกยกเลิก", "เริ่มแผนวันนี้", true)) return;
+      !await App.ui.ask("เริ่มแผนวันนี้?", "แผนของ " + App.util.thaiDate(cur.daily) + " ยังทำไม่จบ (ตอบแล้ว " + Object.keys(cur.answers).length + " ข้อ) ถ้าเริ่มแผนวันนี้ คำตอบของแผนเก่าจะหายและไม่บันทึกเป็นประวัติ", "ทิ้งแผนเก่า เริ่มวันนี้", true, "เก็บแผนเก่าไว้ก่อน")) return;
     var r = App.Plan.build(App.ctx.bank.questions, App.CONFIG, n, {
       qstats: store.get("qstats"), origins: store.get("settings").mockOrigins, now: now, seed: seed
     });
     if (!r.questions.length) return;
-    store.dropPractice();
-    store.set("practice", {
+    store.dropRun("daily");
+    store.set("daily", {
       id: App.util.uid("practice"), mode: "practice", startedAt: now, daily: App.Plan.dayKey(now), dailyGoal: goal,
       reviewIds: r.reviewIds, feedback: "instant", filters: null, level: store.get("settings").level,
       questionIds: r.questions.map(function (q) { return q.id; }), answers: {}, revealed: {}, current: 0
     });
-    location.hash = "#/practice/run";
+    location.hash = "#/plan/run";
   }
 
   App.views.planCard = function () {
@@ -33,7 +33,7 @@
     var due = P.dueList(bank.questions, qstats, now).length;
     var goal = Math.max(size, P.isDone(day) ? day.goal : 0);
     var done = P.isDone(day) && day.answered >= goal, left = Math.max(0, goal - day.answered);
-    var cur = store.get("practice");
+    var cur = store.get("daily");
     var running = !!(cur && cur.daily === today && cur.questionIds && cur.questionIds.length);
     var streak = P.streak(days, now);
 
@@ -72,7 +72,7 @@
       due ? " · ข้อที่เคยผิดถึงกำหนดทบทวน " + due + " ข้อ" : ""));
 
     card.appendChild(el("div", { class: "btn-row" },
-      running ? el("a", { class: "btn primary big", href: "#/practice/run" }, "ทำต่อ (" + Object.keys(cur.answers || {}).length + "/" + cur.questionIds.length + ")")
+      running ? el("button", { class: "btn primary big", type: "button", onclick: function () { App.views.resumeRun("daily"); } }, "ทำต่อ (" + Object.keys(cur.answers || {}).length + "/" + cur.questionIds.length + ")")
         : el("button", { class: "btn big" + (done ? "" : " primary"), type: "button", onclick: function () {
           // ชุดแรกของวันได้ชุดเดิมเสมอ (seed = วันที่) ชุดต่อไปสุ่มใหม่
           if (done) start(15, day.goal, undefined);
@@ -86,11 +86,16 @@
           App.router.render();
         } }, P.SIZES.map(function (n) { return el("option", { value: String(n), selected: n === size }, n + " ข้อ"); })))));
 
-    // เตือนให้สอบเสมือนจริงสัปดาห์ละครั้ง
+    // แผนของวันก่อนที่ยังทำไม่จบ (แยกจากชุดฝึกอื่น)
+    var nOld = cur && !running && cur.questionIds ? Object.keys(cur.answers || {}).length : 0;
+    if (nOld) card.appendChild(el("p", { class: "small" }, "แผนของ " + App.util.thaiDate(cur.daily) + " ยังทำไม่จบ (ตอบแล้ว " + nOld + "/" + cur.questionIds.length + ") ",
+      el("button", { class: "link-btn", type: "button", onclick: function () { App.views.resumeRun("daily"); } }, "ทำแผนเก่าต่อ")));
+
+    // เตือนให้สอบเสมือนจริงสัปดาห์ละครั้ง (ยังไม่เคยสอบ: การ์ดความพร้อมบอกอยู่แล้ว)
     var lastMock = attempts.filter(function (a) { return a.mode === "mock"; }).slice(-1)[0];
     var ago = lastMock ? Math.round((P.dayStart(now) - P.dayStart(lastMock.finishedAt)) / 86400000) : null;
-    if (ago === null || ago >= 7) card.appendChild(el("p", { class: "small" },
-      ago === null ? "ยังไม่เคยสอบเสมือนจริง ลองสักชุดเพื่อดูว่าอ่อนตรงไหน " : "ไม่ได้สอบเสมือนจริงมา " + ago + " วันแล้ว ควรทำสัปดาห์ละชุด ",
+    if (ago !== null && ago >= 7) card.appendChild(el("p", { class: "small" },
+      "ไม่ได้สอบเสมือนจริงมา " + ago + " วันแล้ว ควรทำสัปดาห์ละชุด ",
       el("a", { href: "#/exam" }, "ไปหน้าสอบ")));
     return card;
   };

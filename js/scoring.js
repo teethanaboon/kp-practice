@@ -63,6 +63,51 @@ App.Scoring = (function () {
       .slice(0, n);
   }
 
+  /* ความแม่นยำสะสมรายหัวข้อจาก qstats: {"วิชา/หัวข้อ": {correct, attempts, seen, total}} เฉพาะข้อที่มีตัวเลือกและเฉลย */
+  function topicTotals(questions, qstats) {
+    var agg = {};
+    questions.forEach(function (q) {
+      if (q.format !== "mcq" || q.answer === null || q.answer === undefined) return;
+      var k = q.subject + "/" + q.topic, a = agg[k] || (agg[k] = { correct: 0, attempts: 0, seen: 0, total: 0 });
+      a.total++;
+      var st = (qstats || {})[q.id];
+      if (st && st.seen) { a.seen++; a.correct += st.correct || 0; a.attempts += (st.correct || 0) + (st.wrong || 0); }
+    });
+    return agg;
+  }
+  /* เรียงหัวข้อจากอ่อนไปเก่ง · หัวข้อที่ทำยังไม่ถึง MIN_TOPIC ข้อ (few) ไว้ท้าย ไม่จัดว่าอ่อน
+     list: [{key, correct, attempts, few?}] ถ้าไม่ส่ง few มา คิดจาก attempts */
+  var MIN_TOPIC = 10;
+  function rankTopics(list) {
+    return list.map(function (x) { return Object.assign({}, x, { few: x.few === undefined ? x.attempts < MIN_TOPIC : x.few }); })
+      .sort(function (a, b) {
+        if (a.few !== b.few) return a.few ? 1 : -1;
+        var pa = a.attempts ? a.correct / a.attempts : 2, pb = b.attempts ? b.correct / b.attempts : 2;
+        return pa - pb || b.attempts - a.attempts;
+      });
+  }
+
+  // ตอบถึงครึ่งของชุดไหม (ชุดที่เปิดแล้วส่งเลยไม่ควรใช้วัดผล)
+  function halfDone(a) {
+    var s = a.scores || {}, total = s.total || (a.questionIds || []).length;
+    return !!total && ((s.correct || 0) + (s.wrong || 0)) * 2 >= total;
+  }
+  /* ความพร้อมจากสอบเสมือนจริงล่าสุดที่ตอบถึงครึ่ง (ไม่มีใช้ครั้งล่าสุด และ partial = true) เทียบเกณฑ์ของวุฒิปัจจุบัน
+     คืน {attempt, partial, subjects:[{id, score, full, need, gap}], worst} gap < 0 = ยังขาด · null = ยังไม่เคยสอบ */
+  function readiness(attempts, level, config) {
+    var mocks = (attempts || []).filter(function (a) { return a.mode === "mock" && a.scores && a.scores.mock; });
+    if (!mocks.length) return null;
+    var full = mocks.filter(halfDone), a = (full.length ? full : mocks).slice(-1)[0];
+    var subjects = config.subjects.map(function (s) {
+      var r = a.scores.mock.subjects[s.id];
+      if (!r || !r.total) return null;
+      var pct = s.passPct[level] !== undefined ? s.passPct[level] : s.passPct.bachelor, need = r.full * pct / 100;
+      return { id: s.id, score: r.score, full: r.full, need: need, gap: r.score - need, per: r.full / r.total };
+    }).filter(Boolean);
+    var worst = subjects.slice().sort(function (x, y) { return x.gap / x.full - y.gap / y.full; })[0] || null;
+    return { attempt: a, partial: !full.length, skipped: a !== mocks[mocks.length - 1], subjects: subjects, worst: worst };
+  }
+
   /* คะแนนที่จะแสดงของชุดที่ทำไปแล้ว: ใช้คะแนนที่บันทึกตอนทำเสมอ แม้คลังถูกตัดข้อหรือแก้เฉลยภายหลัง
      questions = ข้อของชุดนั้นที่ยังมีในคลัง; removed = จำนวนข้อที่ถูกตัดไปแล้ว; rekeyed = มีข้อที่เฉลยถูกแก้หลังทำ
      ครั้งเก่าที่ไม่มีคะแนนบันทึกไว้ คิดจากคลังปัจจุบัน */
@@ -86,5 +131,6 @@ App.Scoring = (function () {
     };
   }
 
-  return { isCorrect: isCorrect, tally: tally, scoreMock: scoreMock, weakestTopics: weakestTopics, savedResult: savedResult };
+  return { topicTotals: topicTotals, rankTopics: rankTopics, MIN_TOPIC: MIN_TOPIC, halfDone: halfDone, readiness: readiness,
+    isCorrect: isCorrect, tally: tally, scoreMock: scoreMock, weakestTopics: weakestTopics, savedResult: savedResult };
 })();

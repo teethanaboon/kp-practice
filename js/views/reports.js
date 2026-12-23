@@ -12,7 +12,7 @@ App.views.reports = function (root) {
   root.appendChild(el("h1", null, "รายการแจ้งปัญหา / ยืนยันเฉลย"));
   var online = App.Online && App.Online.active;
   root.appendChild(el("div", { class: "card" },
-    el("p", null, "ข้อที่กด \"แจ้งปัญหาข้อนี้\" หรือ \"ยืนยันเฉลยข้อนี้แล้ว\" ในหน้าเฉลยจะมารวมที่นี่"),
+    el("p", null, "ข้อที่กด \"แจ้งปัญหาข้อนี้\"" + (ui.canVerify() ? " หรือ \"ยืนยันเฉลยข้อนี้แล้ว\"" : "") + " ในหน้าเฉลยจะมารวมที่นี่"),
     el("ul", { class: "small" },
       el("li", null, "แอปแก้ให้อัตโนมัติทันที: แจ้ง \"เฉลยน่าจะผิด\" พร้อมเลือกเฉลยที่ถูก → เปลี่ยนเฉลย, แจ้ง \"พิมพ์ผิด\" พร้อมแก้ข้อความ → ใช้ข้อความใหม่, ปัญหาอื่น → ซ่อนข้อนั้นไว้ก่อน"),
       el("li", null, "กด \"ลบ\" ที่รายการ = ยกเลิกการแก้ของรายการนั้น"),
@@ -21,8 +21,8 @@ App.views.reports = function (root) {
     el("div", { class: "btn-row" },
       el("button", { class: "btn primary", type: "button", disabled: !reports.length && !verIds.length, onclick: doExport },
         "ส่งออก reports.json (" + reports.length + " แจ้งปัญหา · " + verIds.length + " ยืนยัน)"),
-      reports.length ? el("button", { class: "btn danger", type: "button", onclick: function () {
-        if (!window.confirm("ลบรายการแจ้งปัญหาทั้งหมด " + reports.length + " รายการ? (ควรส่งออกก่อน)")) return;
+      reports.length ? el("button", { class: "btn danger", type: "button", onclick: async function () {
+        if (!await ui.ask("ลบรายการแจ้งปัญหาทั้งหมด?", reports.length + " รายการจะหาย และการแก้เฉลย/ข้อความที่มาจากรายการเหล่านี้จะถูกยกเลิก ควรส่งออกก่อน", "ลบ " + reports.length + " รายการ", true, "เก็บไว้")) return;
         if (online && App.Online.deleteReport) reports.forEach(function (r) { App.Online.deleteReport(r); });
         store.set("reports", []);
         App.Fixes.refresh();

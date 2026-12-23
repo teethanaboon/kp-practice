@@ -133,7 +133,15 @@ App.Plan = (function () {
     return n;
   }
 
+  // ลำดับข้อแรกที่ยังไม่ได้ตอบ (ตอบครบแล้ว = ข้อสุดท้าย) ใช้ตอนกด "ทำต่อ"
+  function firstOpen(ids, answers) {
+    answers = answers || {};
+    for (var i = 0; i < ids.length; i++) if (answers[ids[i]] === undefined || answers[ids[i]] === null) return i;
+    return Math.max(0, ids.length - 1);
+  }
+
   return {
+    firstOpen: firstOpen,
     INTERVALS: INTERVALS, SIZES: SIZES, dayStart: dayStart, dayKey: dayKey, srs: srs, schedule: schedule, dueList: dueList,
     bucketWeights: bucketWeights, allocate: allocate, build: build, byDay: byDay, isDone: isDone, streak: streak
   };

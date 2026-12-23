@@ -15,7 +15,7 @@
   function seriesOf(mocks) {
     return mocks.map(function (a) {
       var m = (a.scores && a.scores.mock) || null;
-      var row = { at: a.finishedAt, total: m ? m.total : 0, full: m ? m.full : 0 };
+      var row = { at: a.finishedAt, total: m ? m.total : 0, full: m ? m.full : 0, faint: !App.Scoring.halfDone(a) };
       App.CONFIG.subjects.forEach(function (s) {
         var r = m && m.subjects[s.id];
         row[s.id] = r && r.total ? Math.round(r.score / r.full * 1000) / 10 : null;
@@ -45,20 +45,24 @@
       t.textContent = "เกณฑ์ " + p + "% (" + pcts[p].join(", ") + ")"; labels.push(t);
     });
     App.CONFIG.subjects.forEach(function (s) {
-      var pts = rows.map(function (r, i) { return r[s.id] === null ? null : [x(i), y(r[s.id]), r[s.id], r.at]; }).filter(Boolean);
-      if (pts.length > 1) g.appendChild(svg("polyline", { points: pts.map(function (p) { return p[0] + "," + p[1]; }).join(" "), fill: "none", stroke: COLORS[s.id], "stroke-width": 2.5 }));
+      var pts = rows.map(function (r, i) { return r[s.id] === null ? null : [x(i), y(r[s.id]), r[s.id], r.at, r.faint]; }).filter(Boolean);
+      var solid = pts.filter(function (p) { return !p[4]; });   // เส้นลากเฉพาะชุดที่ตอบถึงครึ่ง ชุดที่เหลือเป็นจุดจาง
+      if (solid.length > 1) g.appendChild(svg("polyline", { points: solid.map(function (p) { return p[0] + "," + p[1]; }).join(" "), fill: "none", stroke: COLORS[s.id], "stroke-width": 2.5 }));
       pts.forEach(function (p) {
-        var c = svg("circle", { cx: p[0], cy: p[1], r: 4, fill: COLORS[s.id] });
-        var tt = svg("title"); tt.textContent = s.short + " " + p[2] + "% · " + App.util.thaiDate(p[3]);
+        var c = svg("circle", { cx: p[0], cy: p[1], r: p[4] ? 3 : 4, fill: COLORS[s.id], opacity: p[4] ? 0.35 : 1 });
+        var tt = svg("title"); tt.textContent = s.short + " " + p[2] + "% · " + App.util.thaiDate(p[3]) + (p[4] ? " (ตอบไม่ถึงครึ่ง)" : "");
         c.appendChild(tt); g.appendChild(c);
       });
     });
     labels.forEach(function (n) { g.appendChild(n); });
+    // แกนนอนเป็นวันที่ (วันเดียวกันหลายชุดเขียนครั้งเดียว) เว้นให้ไม่ทับกัน
+    var lastText = null, lastX = -999, gap = 48;
     rows.forEach(function (r, i) {
-      var most = W < 600 ? 7 : 12;
-      if (rows.length > most && i % Math.ceil(rows.length / most)) return;
+      var text = App.util.thaiDate(r.at).split(" ").slice(0, 2).join(" ");
+      if (text === lastText || x(i) - lastX < gap) return;
+      lastText = text; lastX = x(i);
       var t = svg("text", { x: x(i), y: H - 10, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" });
-      t.textContent = "#" + (i + 1); g.appendChild(t);
+      t.textContent = text; g.appendChild(t);
     });
     return g;
   }
@@ -76,7 +80,7 @@
             el("p", { class: "small muted" }, "ลบแล้วกู้คืนไม่ได้" + (online ? " และจะหายจากทุกเครื่องที่ใช้บัญชีนี้" : "") +
               " · สมุดข้อผิดและความแม่นยำสะสมรายหัวข้อยังคงเดิม")
           ],
-          buttons: [{ text: "ลบ", value: "delete", danger: true }, { text: "ยกเลิก", value: "cancel", focus: true }]
+          buttons: [{ text: "ลบครั้งนี้", value: "delete", danger: true }, { text: "เก็บไว้", value: "cancel", focus: true }]
         });
         if (v !== "delete") return;
         var y = window.scrollY;
@@ -90,8 +94,8 @@
   App.views.history = function (root) {
     var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank;
     var settings = store.get("settings");
-    ui.setTitle("ประวัติคะแนน");
-    root.appendChild(el("h1", null, "ประวัติคะแนน"));
+    ui.setTitle("ประวัติ");
+    root.appendChild(el("h1", null, "ประวัติ"));
     var attempts = store.get("attempts");
     var mocks = attempts.filter(function (a) { return a.mode === "mock"; });
 
@@ -99,12 +103,18 @@
       root.appendChild(el("div", { class: "empty" }, "ยังไม่เคยสอบเสมือนจริง ",
         el("a", { href: "#/exam" }, "เริ่มสอบเสมือนจริง")));
     } else {
-      var rows = seriesOf(mocks);
+      var rows = seriesOf(mocks), nFaint = rows.filter(function (r) { return r.faint; }).length;
+      App.state = App.state || {};
+      if (App.state.hideFaint && nFaint < rows.length) rows = rows.filter(function (r) { return !r.faint; });
       root.appendChild(el("h2", null, "คะแนนแต่ละวิชา (ร้อยละ)"));
       root.appendChild(el("div", { class: "card" }, chart(rows, settings.level),
         el("div", { class: "legend-row small" }, App.CONFIG.subjects.map(function (s) {
           return el("span", null, el("i", { style: "background:" + COLORS[s.id] }), s.short);
-        }))));
+        })),
+        nFaint && nFaint < mocks.length ? el("label", { class: "check small" },
+          el("input", { type: "checkbox", checked: !!App.state.hideFaint, onchange: function () { App.state.hideFaint = !App.state.hideFaint; App.router.render(); } }),
+          el("span", null, "ซ่อนชุดที่ตอบไม่ถึงครึ่ง (" + nFaint + " ชุด แสดงเป็นจุดจาง)"))
+          : nFaint ? el("p", { class: "small muted" }, "ทุกชุดตอบไม่ถึงครึ่ง จึงแสดงเป็นจุดจาง คะแนนยังบอกความพร้อมจริงไม่ได้") : null));
 
       root.appendChild(el("h2", null, "การสอบเสมือนจริงทั้งหมด (" + mocks.length + " ครั้ง)"));
       root.appendChild(el("div", { class: "card tight" }, el("div", { class: "table-wrap" }, el("table", { class: "stack" },
@@ -114,7 +124,7 @@
         el("tbody", null, mocks.slice().reverse().map(function (a) {
           var m = a.scores && a.scores.mock;
           return el("tr", null,
-            el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt)),
+            el("td", { class: "nowrap" }, App.util.thaiDateTime(a.finishedAt), App.Scoring.halfDone(a) ? null : el("div", { class: "small muted" }, "ตอบไม่ถึงครึ่ง")),
             el("td", { class: "num" }, m ? App.util.fmtNum(m.total) + "/" + m.full : "-"),
             App.CONFIG.subjects.map(function (s) {
               var r = m && m.subjects[s.id];
@@ -129,25 +139,15 @@
     }
 
     // ความแม่นยำรายหัวข้อสะสม (จาก qstats ทุกโหมด)
-    var qstats = store.get("qstats"), agg = {}, seenTotal = 0;
-    bank.questions.forEach(function (q) {
-      if (q.format !== "mcq" || q.answer === null) return;
-      var k = q.subject + "/" + q.topic;
-      var a = agg[k] || (agg[k] = { correct: 0, attempts: 0, seen: 0, total: 0 });
-      a.total++;
-      var st = qstats[q.id];
-      if (st && st.seen) { a.seen++; seenTotal++; a.correct += st.correct; a.attempts += st.correct + st.wrong; }
-    });
-    var keys = Object.keys(agg).filter(function (k) { return agg[k].attempts > 0; })
-      .sort(function (p, q) { return agg[p].correct / agg[p].attempts - agg[q].correct / agg[q].attempts; });
+    var agg = App.Scoring.topicTotals(bank.questions, store.get("qstats")), n = ui.bankCounts(), min = App.Scoring.MIN_TOPIC;
+    var ranked = App.Scoring.rankTopics(Object.keys(agg).filter(function (k) { return agg[k].attempts > 0; })
+      .map(function (k) { return Object.assign({ key: k }, agg[k]); }));
     root.appendChild(el("h2", null, "ความแม่นยำรายหัวข้อสะสม"));
-    var answerable = bank.questions.filter(function (q) { return q.format === "mcq" && q.answer !== null; }).length;
-    root.appendChild(el("p", { class: "small muted" }, "นับจากทุกโหมด (สอบ รายรอบ ฝึก) · เคยทำแล้ว " + seenTotal + " จาก " + answerable + " ข้อในคลัง · เรียงจากอ่อนไปเก่ง"));
-    if (!keys.length) root.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อมูล ลองฝึกหรือสอบก่อน"));
-    else root.appendChild(el("div", { class: "card" }, keys.map(function (k) {
-      var p = k.split("/"), a = agg[k];
-      return el("div", null, ui.accBar(ui.subjectName(p[0], true) + " · " + ui.topicName(p[0], p[1]), a.correct, a.attempts),
-        el("div", { class: "small muted", style: "margin:-4px 0 6px" }, "เคยทำ " + a.seen + "/" + a.total + " ข้อในคลัง"));
+    root.appendChild(el("p", { class: "small muted" }, "นับจากทุกโหมด (สอบ รายรอบ ฝึก) · เคยทำแล้ว " + ui.fmtInt(n.seen) + " จาก " + ui.fmtInt(n.answerable) +
+      " ข้อที่ฝึกและสอบได้ (ไม่รวมบัตรคำถาม " + ui.fmtInt(n.cards) + " ใบ) · เรียงจากอ่อนไปเก่ง หัวข้อที่ตอบยังไม่ถึง " + min + " ครั้งอยู่ท้าย"));
+    if (!ranked.length) root.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อมูล ลองฝึกหรือสอบก่อน"));
+    else root.appendChild(el("div", { class: "card" }, ranked.map(function (x) {
+      return ui.topicRow(x, "เคยทำ " + x.seen + "/" + x.total + " ข้อในคลัง", true);
     })));
 
     // เวลาคิดต่อข้อรายหัวข้อ (ชุดที่ทำหลังมีการจับเวลารายข้อ)

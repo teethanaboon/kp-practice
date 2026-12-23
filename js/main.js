@@ -7,15 +7,16 @@ App.router = (function () {
     { re: /^#?\/?$/, view: "home", nav: "home" },
     { re: /^#\/exam\/?$/, view: "examSetup", nav: "exam" },
     { re: /^#\/exam\/run\/?$/, view: "examRun", nav: "exam" },
-    { re: /^#\/rounds\/?$/, view: "rounds", nav: "exam" },
+    { re: /^#\/rounds\/?$/, view: "rounds", nav: "rounds" },
     { re: /^#\/practice\/?$/, view: "practiceSetup", nav: "practice" },
     { re: /^#\/practice\/run\/?$/, view: "practiceRun", nav: "practice" },
-    { re: /^#\/wrongbook\/?$/, view: "wrongbook", nav: "practice" },
-    { re: /^#\/flashcards\/?$/, view: "flashcards", nav: "practice" },
+    { re: /^#\/plan\/run\/?$/, view: "planRun", nav: "home" },
+    { re: /^#\/wrongbook\/?$/, view: "wrongbook", nav: "wrongbook" },
+    { re: /^#\/flashcards\/?$/, view: "flashcards", nav: "flashcards" },
     { re: /^#\/reports\/?$/, view: "reports", nav: "data" },
-    { re: /^#\/review\/([\w-]+)$/, view: "review", nav: "" },
+    { re: /^#\/review\/([\w-]+)$/, view: "review", nav: "history" },
     { re: /^#\/history\/?$/, view: "history", nav: "history" },
-    { re: /^#\/settings\/?$/, view: "settings", nav: "" },
+    { re: /^#\/settings\/?$/, view: "settings", nav: "settings" },
     { re: /^#\/about\/?$/, view: "about", nav: "about" },
     { re: /^#\/data\/?$/, view: "data", nav: "data" }
   ];
@@ -38,8 +39,13 @@ App.router = (function () {
     if (!match) { location.hash = "#/"; return; }
     var links = document.querySelectorAll(".nav a");
     for (var j = 0; j < links.length; j++) {
-      links[j].classList.toggle("active", links[j].getAttribute("data-nav") === match.nav);
+      var on = links[j].getAttribute("data-nav") === match.nav;
+      links[j].classList.toggle("active", on);
+      if (on) links[j].setAttribute("aria-current", "page"); else links[j].removeAttribute("aria-current");
     }
+    Array.prototype.forEach.call(document.querySelectorAll(".nav-group"), function (g) {   // ปุ่มเมนูย่อยสว่างเมื่ออยู่หน้าในกลุ่ม
+      g.querySelector(".nav-drop").classList.toggle("active", !!g.querySelector("a.active"));
+    });
     try {
       App.views[match.view].apply(null, [root].concat(args));
     } catch (e) {
@@ -50,7 +56,7 @@ App.router = (function () {
   }
 
   /* วาดหน้าเดิมใหม่แล้วโฟกัสของคนที่ใช้คีย์บอร์ดต้องอยู่ที่ปุ่มเดิม (คลิกด้วยเมาส์ไม่ต้อง) */
-  var CTRLS = "a[href],button,input,select,textarea";
+  var CTRLS = "a[href],button,summary,input,select,textarea";
   function ctrlLabel(n) {
     var box = n.tagName === "INPUT" && n.closest("label");
     return n.tagName + "|" + (n.getAttribute("aria-label") || (box || n).textContent).replace(/\(\d+\)/g, "").trim();
@@ -72,8 +78,16 @@ App.router = (function () {
   // ฟังก์ชันที่ต้องเรียกก่อนเปลี่ยนหน้า (เช่น หยุดตัวจับเวลา)
   function onLeave(fn) { cleanups.push(fn); }
 
+  // เมนูย่อย (ฝึก / บัญชี) เปิดได้ทีละกลุ่ม · group = null ปิดทั้งหมด
+  function dropdown(group) {
+    Array.prototype.forEach.call(document.querySelectorAll(".nav-group"), function (g) {
+      g.classList.toggle("open", g === group);
+      g.querySelector(".nav-drop").setAttribute("aria-expanded", g === group ? "true" : "false");
+    });
+  }
   // ปุ่มเมนูบนมือถือ (จอกว้างแสดงเมนูปกติ ปุ่มนี้ซ่อนด้วย CSS)
   function menu(open) {
+    dropdown(null);
     var bar = document.querySelector(".topbar"), btn = document.querySelector(".menu-btn");
     if (!bar || !btn) return;
     bar.classList.toggle("menu-open", open);
@@ -83,10 +97,15 @@ App.router = (function () {
   document.addEventListener("click", function (e) {
     var bar = document.querySelector(".topbar");
     if (!bar || !e.target.closest) return;
+    var drop = e.target.closest(".nav-drop"), g = drop && drop.closest(".nav-group");
+    if (g) { dropdown(g.classList.contains("open") ? null : g); return; }
+    if (!e.target.closest(".nav-sub") || e.target.closest(".nav-sub a")) dropdown(null);
     if (e.target.closest(".menu-btn")) menu(!bar.classList.contains("menu-open"));
     else if (bar.classList.contains("menu-open") && (!e.target.closest(".nav") || e.target.closest(".nav a"))) menu(false);
   });
   document.addEventListener("keydown", function (e) {
+    var g = e.key === "Escape" && document.querySelector(".nav-group.open");
+    if (g) { dropdown(null); g.querySelector(".nav-drop").focus(); return; }
     if (e.key === "Escape" && document.querySelector(".topbar.menu-open")) { menu(false); document.querySelector(".menu-btn").focus(); }
   });
 
@@ -108,7 +127,7 @@ App.router = (function () {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (document.querySelector(".modal, .lightbox")) return;  // มีกล่องโต้ตอบ/รูปขยายเปิดอยู่ ไม่ส่งคีย์ลัดไปที่หน้า
     if (e.repeat && !/^Arrow/.test(e.key)) return;  // กดปุ่มค้างไว้ ต้องไม่ไปตอบข้อถัดไปเอง
-    if ((e.key === "Enter" || e.key === " ") && t && t.closest && t.closest("a[href],button")) return;  // โฟกัสอยู่ที่ปุ่ม ให้ปุ่มนั้นทำงาน
+    if ((e.key === "Enter" || e.key === " ") && t && t.closest && t.closest("a[href],button,summary")) return;  // โฟกัสอยู่ที่ปุ่ม ให้ปุ่มนั้นทำงาน
     if (keyHandler) keyHandler(e);
   });
 

@@ -4,13 +4,13 @@ App.views.data = function (root) {
   App.ui.setTitle("ข้อมูลของฉัน");
 
   var attempts = store.get("attempts"), qstats = store.get("qstats");
-  var seen = Object.keys(qstats).length;
+  var n = App.ui.bankCounts(), fmt = App.ui.fmtInt;
 
   var online = App.Online && App.Online.active;
   root.appendChild(el("h1", null, online ? "ข้อมูลของฉัน" : "ข้อมูลของฉัน (สำรอง / ย้ายเครื่อง)"));
   if (online) {
     root.appendChild(el("div", { class: "notice ok" },
-      "ประวัติและความคืบหน้าซิงก์ขึ้นคลาวด์อัตโนมัติกับบัญชีนี้ (สถานะดูได้มุมขวาบน) เปิดบนมือถือหรือคอมเครื่องอื่นด้วยบัญชีเดียวกันก็เห็นข้อมูลเดียวกัน ",
+      "ประวัติและความคืบหน้าซิงก์ขึ้นคลาวด์อัตโนมัติกับบัญชีนี้ (สถานะดูได้ในเมนูบัญชีมุมขวาบน) เปิดบนมือถือหรือคอมเครื่องอื่นด้วยบัญชีเดียวกันก็เห็นข้อมูลเดียวกัน ",
       el("strong", null, "ไม่ต้องส่งออก/นำเข้าไฟล์"), " — ส่วนด้านล่างใช้เมื่ออยากเก็บไฟล์สำรองไว้เอง หรือรวมข้อมูลจากแอปเวอร์ชันไฟล์ในเครื่อง"));
   }
   if (!store.persistent) {
@@ -20,8 +20,9 @@ App.views.data = function (root) {
   root.appendChild(el("div", { class: "card" },
     el("div", { class: "grid cols-3 stats" },
       stat(attempts.length, "ชุดที่ทำแล้ว"),
-      stat(seen, "ข้อที่เคยทำ"),
-      stat(App.Picker.filterPractice(App.ctx.bank.questions, { onlyWrong: true }, qstats).length, "ข้อในสมุดข้อผิด"))));
+      stat(fmt(n.seen), "ข้อที่เคยทำ จาก " + fmt(n.answerable) + " ข้อที่ฝึกและสอบได้"),
+      stat(App.Picker.filterPractice(App.ctx.bank.questions, { onlyWrong: true }, qstats).length, "ข้อในสมุดข้อผิด")),
+    n.gone ? el("p", { class: "small muted" }, "ไม่นับอีก " + fmt(n.gone) + " ข้อที่เคยทำแต่ถูกตัดออกจากคลังแล้ว") : null));
 
   // ส่งออก
   root.appendChild(el("h2", null, online ? "1. ส่งออกไฟล์สำรอง (ไม่บังคับ)" : "1. ส่งออกข้อมูล"));
@@ -76,14 +77,14 @@ App.views.data = function (root) {
     var f = fileInput.files && fileInput.files[0];
     if (!f) { show("bad", "ยังไม่ได้เลือกไฟล์"); return; }
     var reader = new FileReader();
-    reader.onload = function () {
+    reader.onload = async function () {
       var obj;
       try { obj = JSON.parse(String(reader.result).replace(/^\uFEFF/, "")); }
       catch (e) { show("bad", "อ่านไฟล์ไม่ได้: ไม่ใช่ไฟล์ JSON"); return; }
       var v = store.validateImport(obj);
       if (!v.ok) { show("bad", "ไฟล์ไม่ถูกต้อง: " + v.errors.join(", ")); return; }
       var n = (obj.data.attempts || []).length;
-      if (mode === "replace" && !window.confirm("แทนที่ข้อมูลในเครื่องนี้ด้วยไฟล์ (มี " + n + " ชุด)? ข้อมูลเดิมในเครื่องนี้จะหายไป")) return;
+      if (mode === "replace" && !await App.ui.ask("แทนที่ข้อมูลในเครื่องนี้?", "ไฟล์นี้มี " + n + " ชุดที่ทำแล้ว ข้อมูลเดิมในเครื่องนี้ (" + attempts.length + " ชุด) จะหายและใช้ข้อมูลในไฟล์แทน", "ลบของเดิม ใช้ข้อมูลในไฟล์", true, "เก็บของเดิมไว้")) return;
       var r = mode === "replace" ? store.importAll(obj) : store.mergeImport(obj);
       if (r.ok) { show("ok", (mode === "replace" ? "แทนที่" : "รวม") + "ข้อมูลเรียบร้อย (ไฟล์มี " + n + " ชุด)"); setTimeout(function () { App.router.render(); }, 1200); }
       else show("bad", r.errors.join(", "));
@@ -91,9 +92,9 @@ App.views.data = function (root) {
     reader.readAsText(f, "utf-8");
   }
 
-  function doClear() {
-    if (!window.confirm(online ? "ล้างประวัติและความคืบหน้าทั้งหมดของบัญชีนี้ (บนคลาวด์และทุกเครื่อง)?" : "ล้างประวัติและความคืบหน้าทั้งหมดในเบราว์เซอร์นี้?")) return;
-    if (!window.confirm("ยืนยันอีกครั้ง: ข้อมูลจะหายถาวร (ถ้ายังไม่ได้ส่งออกไว้จะกู้คืนไม่ได้)")) return;
+  async function doClear() {
+    if (!await App.ui.ask("ล้างข้อมูลทั้งหมด?", "ประวัติ " + attempts.length + " ชุด ความคืบหน้า และสมุดข้อผิดทั้งหมด" + (online ? "ของบัญชีนี้จะหาย ทั้งบนคลาวด์และทุกเครื่อง" : "ในเบราว์เซอร์นี้จะหาย"), "ไปขั้นยืนยัน", true, "เก็บข้อมูลไว้")) return;
+    if (!await App.ui.ask("ยืนยันอีกครั้ง", "ข้อมูลจะหายถาวร ถ้ายังไม่ได้ส่งออกไฟล์สำรองไว้จะกู้คืนไม่ได้", "ลบข้อมูลทั้งหมดถาวร", true, "เก็บข้อมูลไว้")) return;
     if (online && App.Online.resetCloud) {
       App.Online.resetCloud().then(function () { App.router.render(); },
         function (e) { show("bad", "ล้างบนคลาวด์ไม่สำเร็จ: " + e.message); });

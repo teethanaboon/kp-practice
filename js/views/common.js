@@ -233,45 +233,49 @@ App.ui = (function () {
     }));
   }
 
-  /* ป้ายที่มาของเฉลย + ป้ายเตือน (SPEC 3.5) */
-  function originBadges(q) {
-    var out = [];
-    var o = q.answer_origin;
-    if (o === "source") out.push(el("span", { class: "badge ok" }, App.ORIGIN_LABELS.source));
-    else if (o === "source_unmarked") out.push(el("span", { class: "badge ok" }, App.ORIGIN_LABELS.source_unmarked));
-    else if (o === "user") out.push(el("span", { class: "badge primary" }, App.ORIGIN_LABELS.user));
-    else if (o === "claude") out.push(el("span", { class: "badge warn" },
-      App.ORIGIN_LABELS.claude + " (ความมั่นใจ: " + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + ")"));
-    else out.push(el("span", { class: "badge bad" }, App.ORIGIN_LABELS.none));
+  function isVerified(q) { return !!q.verified || !!(App.ctx.store.get("verifiedOverrides") || {})[q.id]; }
+  // ปุ่มยืนยันเฉลย: เว็บเห็นเฉพาะผู้ดูแล ส่วนแอปไฟล์ในเครื่องไม่มีระบบบัญชี ถือว่าเจ้าของเครื่องเป็นผู้ดูแล
+  function canVerify() { return !(App.Online && App.Online.active) || !!App.Online.isAdmin; }
+
+  /* ป้ายเตือนเล็กที่เห็นเสมอ: ข้อที่ Claude คิดเฉลยเองและยังไม่ยืนยัน กับเฉลยที่น่าสงสัย (ที่มาอื่น ๆ อยู่ใน "ที่มาของข้อนี้") */
+  function claudeBadge(q) {
+    if (q.answer_origin !== "claude" || isVerified(q)) return null;
+    return el("span", { class: "badge warn" }, "Claude คิดเฉลยเอง · มั่นใจ" + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + " · ยังไม่ยืนยัน");
+  }
+  function mainBadges(q) {
+    var out = [claudeBadge(q)];
     if ((q.flags || []).indexOf("answer_disputed") >= 0) out.push(el("span", { class: "badge bad" }, "⚠ เฉลยต้นทางอาจผิด"));
     if ((q.flags || []).indexOf("source_uncertain") >= 0) out.push(el("span", { class: "badge warn" }, "ต้นทางไม่แน่ใจเฉลย"));
-    if ((q.flags || []).indexOf("rewritten_by_source") >= 0) out.push(el("span", { class: "badge warn" }, App.FLAG_LABELS.rewritten_by_source));
-    ["claude_choices", "claude_written"].forEach(function (f) {
-      if ((q.flags || []).indexOf(f) >= 0) out.push(el("span", { class: "badge warn" }, App.FLAG_LABELS[f]));
-    });
-    var verified = q.verified || !!(App.ctx.store.get("verifiedOverrides") || {})[q.id];
-    if (verified) out.push(el("span", { class: "badge primary" }, "✓ Tee ตรวจแล้ว"));
-    return el("div", null, out);
+    out = out.filter(Boolean);
+    return out.length ? el("div", null, out) : null;
   }
 
-  /* เฉลย + คำอธิบาย + หมายเหตุ + เครดิต (ใช้ทั้งโหมดฝึกและหน้าทบทวน) */
-  function answerDetails(q) {
-    var parts = [originBadges(q)];
+  /* ที่มาของข้อนี้ (พับไว้): ที่มาเฉลย ที่มาโจทย์ หมายเหตุ และเครดิต */
+  function originDetails(q) {
+    var o = q.answer_origin, f = q.flags || [], lines = [];
+    lines.push("เฉลย: " + (o === "claude" && isVerified(q) ? "Claude คิดเอง" : App.ORIGIN_LABELS[o] || App.ORIGIN_LABELS.none) +
+      (o === "claude" ? " (ความมั่นใจ: " + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + ")" : ""));
+    ["claude_written", "claude_choices", "rewritten_by_source"].forEach(function (x) { if (f.indexOf(x) >= 0) lines.push(App.FLAG_LABELS[x]); });
+    if (q.explanation) lines.push("คำอธิบาย: " + (q.explanation_origin === "claude" ? "Claude เขียน" : "จากต้นทาง"));
+    if (q.verified) lines.push("✓ Tee ตรวจแล้ว"); else if (isVerified(q)) lines.push("✓ คุณยืนยันเฉลยแล้ว");
+    return el("div", { class: "origin-box small" }, lines.map(function (l) { return el("div", null, l); }),
+      q.note && f.indexOf("answer_disputed") < 0 ? el("div", null, el("strong", null, "หมายเหตุ: "), q.note) : null,
+      credit(q));
+  }
+
+  /* เฉลย + คำอธิบาย เป็นหลัก แล้วตามด้วยแถวเครื่องมือเล็ก ๆ (ที่มาของข้อนี้ / แจ้งปัญหา / ยืนยัน) ใช้ทุกหน้าที่มีเฉลย
+     opts.noBadge = หน้านั้นแสดงป้าย Claude ไว้ที่อื่นแล้ว */
+  function answerDetails(q, opts) {
+    var parts = [opts && opts.noBadge ? null : mainBadges(q)];
     if (q.format === "recall_only" || (q.answer === null && q.answer_text)) {
       parts.push(el("div", { class: "explain" }, el("span", { class: "explain-label" }, "คำตอบ"), q.answer_text || "-"));
     }
     if (q.explanation) {
-      parts.push(el("div", { class: "explain" },
-        el("span", { class: "explain-label" },
-          q.explanation_origin === "claude" ? "คำอธิบาย " : "วิธีคิด/คำอธิบาย (จากต้นทาง)",
-          q.explanation_origin === "claude" ? el("span", { class: "badge warn" }, "คำอธิบายโดย Claude") : null),
-        q.explanation));
+      parts.push(el("div", { class: "explain" }, el("span", { class: "explain-label" }, "คำอธิบาย"), q.explanation));
     }
-    if (q.note) {
-      var disputed = (q.flags || []).indexOf("answer_disputed") >= 0;
-      parts.push(el("div", { class: "notice " + (disputed ? "bad" : "warn") }, el("strong", null, "หมายเหตุ: "), q.note));
+    if (q.note && (q.flags || []).indexOf("answer_disputed") >= 0) {
+      parts.push(el("div", { class: "notice bad" }, el("strong", null, "หมายเหตุ: "), q.note));
     }
-    parts.push(credit(q));
     parts.push(reportTools(q));
     return el("div", { class: "feedback" }, parts);
   }
@@ -291,7 +295,7 @@ App.ui = (function () {
   function reportTools(q) {
     var store = App.ctx.store;
     var wrap = el("div", { class: "report-tools" });
-    var formOpen = false, savedMsg = "";
+    var formOpen = false, originOpen = false, savedMsg = "";
     draw();
     return wrap;
 
@@ -299,18 +303,23 @@ App.ui = (function () {
       wrap.textContent = "";
       var reps = (store.get("reports") || []).filter(function (r) { return r.qid === q.id; });
       var ver = !!(store.get("verifiedOverrides") || {})[q.id];
-      var canVerify = !q.verified && (q.answer !== null && q.answer !== undefined || !!q.answer_text);
+      var showVerify = canVerify() && !q.verified && (q.answer !== null && q.answer !== undefined || !!q.answer_text);
       wrap.appendChild(el("div", { class: "btn-row tight" },
-        el("button", { class: "btn small", type: "button", "aria-expanded": formOpen ? "true" : "false",
-          onclick: function () { formOpen = !formOpen; savedMsg = ""; draw(); } }, "⚑ แจ้งปัญหาข้อนี้"),
-        canVerify ? el("button", {
-          class: "btn small" + (ver ? " on" : ""), type: "button", "aria-pressed": ver ? "true" : "false",
+        el("button", { class: "link-btn", type: "button", "aria-expanded": originOpen ? "true" : "false",
+          onclick: function () { originOpen = !originOpen; redraw(0); } }, (originOpen ? "▾ " : "▸ ") + "ที่มาของข้อนี้"),
+        el("button", { class: "link-btn", type: "button", "aria-expanded": formOpen ? "true" : "false",
+          onclick: function () { formOpen = !formOpen; savedMsg = ""; redraw(1); } }, "⚑ แจ้งปัญหาข้อนี้"),
+        showVerify ? el("button", {
+          class: "link-btn" + (ver ? " on" : ""), type: "button", "aria-pressed": ver ? "true" : "false",
           onclick: toggleVerify
         }, ver ? "✓ ยืนยันเฉลยแล้ว (กดเพื่อยกเลิก)" : "ยืนยันเฉลยข้อนี้แล้ว") : null,
         reps.length ? el("span", { class: "small muted" }, "แจ้งไว้ " + reps.length + " รายการ · ", el("a", { href: "#/reports" }, "ดูทั้งหมด")) : null,
         savedMsg ? el("span", { class: "small", style: "color:var(--ok)" }, savedMsg) : null));
+      if (originOpen) wrap.appendChild(originDetails(q));
       if (formOpen) wrap.appendChild(form());
     }
+    // วาดใหม่แล้วโฟกัสยังอยู่ที่ปุ่มที่เพิ่งกด (คนใช้คีย์บอร์ดไม่ต้องไล่ใหม่)
+    function redraw(i) { draw(); var b = wrap.querySelectorAll(".btn-row button")[i]; if (b) b.focus({ preventScroll: true }); }
 
     /* ฟอร์มแจ้งปัญหา — บันทึกแล้วแก้ในแอปทันที (App.Fixes) และส่งเข้าระบบออนไลน์ถ้าล็อกอินอยู่ */
     function form() {
@@ -364,12 +373,12 @@ App.ui = (function () {
     }
     function shorten(s) { s = String(s || ""); return s.length > 40 ? s.slice(0, 40) + "…" : s; }
 
-    function toggleVerify() {
+    async function toggleVerify() {
       var cur = !!(store.get("verifiedOverrides") || {})[q.id];
-      if (!cur && !window.confirm("ยืนยันว่าตรวจเฉลยข้อนี้กับตำรา/แหล่งที่เชื่อถือได้แล้ว และเฉลยที่แสดงถูกต้อง?")) return;
+      if (!cur && !await ask("ยืนยันเฉลยข้อนี้?", "ยืนยันว่าตรวจกับตำราหรือแหล่งที่เชื่อถือได้แล้ว และเฉลยที่แสดงถูกต้อง ป้ายเตือน \"ยังไม่ยืนยัน\" ของข้อนี้จะหายไป", "ยืนยันว่าถูกต้อง", false, "ยังไม่ยืนยัน")) return;
       store.setVerified(q.id, !cur);
       savedMsg = cur ? "ยกเลิกการยืนยันแล้ว" : "บันทึกการยืนยันแล้ว";
-      draw();
+      redraw(2);
     }
   }
 
@@ -413,10 +422,10 @@ App.ui = (function () {
   }
   var closeActive = null;
   function closeModal() { if (closeActive) closeActive("cancel"); }
-  // ถามยืนยันด้วยกล่องของแอป คืน Promise<boolean>
-  function ask(title, body, okText, danger) {
+  // ถามยืนยันด้วยกล่องของแอป คืน Promise<boolean> · ข้อความบนปุ่มทั้งสองต้องบอกผลที่จะเกิด
+  function ask(title, body, okText, danger, cancelText) {
     return modal({ title: title, body: body, buttons: [
-      { text: okText, value: "ok", primary: !danger, danger: danger }, { text: "ยกเลิก", value: "cancel", focus: true }
+      { text: okText, value: "ok", primary: !danger, danger: danger }, { text: cancelText || "ยกเลิก", value: "cancel", focus: true }
     ] }).then(function (v) { return v === "ok"; });
   }
   function modal(opts) {
@@ -453,11 +462,64 @@ App.ui = (function () {
     });
   }
 
+  /* ---------- ปุ่มและป้ายที่ใช้หลายหน้า ---------- */
+  // ไปหน้าฝึกโดยเลือกวิชา/หัวข้อไว้แล้ว (topics ว่าง = ทั้งวิชา)
+  function trainTopics(subject, topics) {
+    App.state = App.state || {};
+    App.state.weakTopics = { subject: subject, topics: topics || [] };
+    location.hash = "#/practice";
+  }
+  function trainButton(subject, topic) {
+    return el("button", { class: "btn small", type: "button", "aria-label": "ฝึกหัวข้อนี้: " + topicName(subject, topic),
+      onclick: function () { trainTopics(subject, [topic]); } }, "ฝึกหัวข้อนี้");
+  }
+  /* แถวความแม่นยำของหัวข้อ: x = {key, correct, attempts, few} sub = ข้อความเล็กใต้แถบ */
+  function topicRow(x, sub, withSubject) {
+    var p = x.key.split("/"), name = (withSubject ? subjectName(p[0], true) + " · " : "") + topicName(p[0], p[1]);
+    return el("div", { class: "topic-row" + (x.few ? " few" : "") },
+      el("div", { class: "topic-main" },
+        x.attempts ? accBar(name, x.correct, x.attempts) : el("div", { class: "bar-row" }, el("span", null, name), el("span", { class: "small muted" }, "ยังไม่ได้ตอบ")),
+        sub || x.few ? el("div", { class: "small muted" }, x.few ? el("span", { class: "badge" }, "ข้อมูลยังน้อย") : null, sub || null) : null),
+      trainButton(p[0], p[1]));
+  }
+  // คำอธิบายคีย์ลัด ใช้ข้อความเดียวกันทุกหน้า (ซ่อนบนจอสัมผัสด้วย CSS)
+  function keyHint(more) {
+    var k = function (t) { return el("span", { class: "kbd" }, t); };
+    return el("p", { class: "small muted key-hint" }, "คีย์ลัด: ", k("1"), " ", k("2"), " ", k("3"), " … เลือกตัวเลือกตามเลขหน้าข้อ · ", k("←"), " ", k("→"), " เปลี่ยนข้อ",
+      (more || []).map(function (m) { return [" · ", k(m[0]), " " + m[1]]; }));
+  }
+  // ปุ่มกลับขึ้นด้านบน โผล่เมื่อเลื่อนลงไกล (ใช้กับหน้ายาว)
+  function toTop() {
+    var b = el("button", { type: "button", class: "to-top", onclick: function () { window.scrollTo(0, 0); } }, "↑", el("span", null, " กลับขึ้นด้านบน"));
+    var show = function () { b.classList.toggle("show", window.scrollY > 900); };
+    document.body.appendChild(b);
+    window.addEventListener("scroll", show, { passive: true });
+    show();
+    App.router.onLeave(function () { b.remove(); window.removeEventListener("scroll", show); });
+  }
+  // ย่อโจทย์เป็นบรรทัดเดียว
+  function snippet(s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); n = n || 110; return s.length > n ? s.slice(0, n) + "…" : s; }
+
+  /* ฐานเดียวกันทุกหน้า: ข้อที่ทำได้ = มีตัวเลือกและเฉลย · seen = เคยตอบแล้ว · gone = เคยตอบแต่ถูกตัดจากคลังแล้ว */
+  function bankCounts() {
+    var qstats = App.ctx.store.get("qstats"), qs = App.ctx.bank.questions, c = { total: qs.length, answerable: 0, seen: 0, cards: 0, gone: 0 };
+    qs.forEach(function (q) {
+      if (q.format !== "mcq" || q.answer === null || q.answer === undefined) return;
+      c.answerable++;
+      if (qstats[q.id] && qstats[q.id].seen) c.seen++;
+    });
+    c.cards = App.Flash.cards(qs).length;
+    c.gone = Object.keys(qstats).filter(function (id) { return qstats[id].seen && !App.ctx.bank.get(id); }).length;
+    return c;
+  }
+  function fmtInt(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ","); }
+
   function setTitle(t) { document.title = (t ? t + " · " : "") + "ข้อสอบ ก.พ. ภาค ก"; }
 
   return {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, tableBlocks: tableBlocks, tableNode: tableNode, preload: preload, choiceNodes: choiceNodes, choiceList: choiceList,
-    originBadges: originBadges, answerDetails: answerDetails, credit: credit, accBar: accBar,
+    claudeBadge: claudeBadge, mainBadges: mainBadges, canVerify: canVerify, trainTopics: trainTopics, topicRow: topicRow, keyHint: keyHint, toTop: toTop,
+    snippet: snippet, bankCounts: bankCounts, fmtInt: fmtInt, answerDetails: answerDetails, credit: credit, accBar: accBar,
     openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportTools: reportTools,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName
   };
