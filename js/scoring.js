@@ -49,6 +49,17 @@ App.Scoring = (function () {
     return res;
   }
 
+  /* เทียบกับเกณฑ์ผ่านของวิชา (r = แถวจาก scoreMock)
+     pct = ร้อยละที่ทำได้, diff = ห่างจากเกณฑ์กี่ % (ลบ = ต่ำกว่า), moreCorrect = ต้องถูกเพิ่มอีกกี่ข้อ */
+  function vsPass(r) {
+    if (!r || !r.total || !r.full) return null;
+    var pct = r.score / r.full * 100;
+    return {
+      pct: pct, diff: pct - r.passPct,
+      moreCorrect: r.pass ? 0 : Math.max(0, Math.ceil((r.passScore - r.score) / r.perQuestion - 1e-9))
+    };
+  }
+
   /* หัวข้อที่อ่อนที่สุด n อันดับ — ดูเฉพาะข้อที่ตอบ (ข้อที่ข้ามไม่นับว่าผิด)
      total = จำนวนข้อที่ตอบในหัวข้อนั้น, ต้องตอบอย่างน้อย minTotal ข้อ */
   function weakestTopics(t, n, minTotal) {
@@ -133,5 +144,5 @@ App.Scoring = (function () {
   }
 
   return { topicTotals: topicTotals, rankTopics: rankTopics, MIN_TOPIC: MIN_TOPIC, halfDone: halfDone, readiness: readiness,
-    isCorrect: isCorrect, tally: tally, scoreMock: scoreMock, weakestTopics: weakestTopics, savedResult: savedResult };
+    isCorrect: isCorrect, tally: tally, scoreMock: scoreMock, vsPass: vsPass, weakestTopics: weakestTopics, savedResult: savedResult };
 })();

@@ -318,6 +318,18 @@ footer.foot { max-width: 920px; margin: 0 auto; padding: 0 16px 32px; color: var
 .verdict-big { font-size: 28px; font-weight: 700; text-align: right; }
 .verdict-big.ok { color: var(--ok); }
 .verdict-big.bad { color: var(--bad); }
+.vs-pass { white-space: nowrap; }
+.vs-pass b.ok { color: var(--ok); }
+.vs-pass b.bad { color: var(--bad); }
+/* มือถือ: ชื่อวิชาขึ้นบรรทัดของตัวเอง ตัวเลขเรียงใต้ชื่อ จะได้เห็นครบโดยไม่ต้องเลื่อนข้าง */
+@media (max-width: 600px) {
+  .mock-table, .mock-table thead, .mock-table tbody { display: block; }
+  .mock-table tr { display: grid; grid-template-columns: 1fr 1.1fr 1.75fr 1.15fr 1.25fr; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .mock-table th, .mock-table td { border: 0; padding: 3px 2px; }
+  .mock-table th:first-child { display: none; }
+  .mock-table td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .mock-table th:last-child, .mock-table td:last-child { text-align: right; }
+}
 .bad-text { color: var(--bad); }
 .warn-text { color: #9a5b00; margin-top: 4px; }
 .chart { width: 100%; height: auto; display: block; }

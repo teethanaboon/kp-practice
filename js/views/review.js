@@ -196,19 +196,23 @@ App.views.review = function (root, attemptId) {
     var level = App.CONFIG.levels.filter(function (l) { return l.id === a.level; })[0];
     var box = el("div", { class: "card" },
       el("div", { class: "result-head" },
-        el("div", null, el("div", { class: "big-score" }, fmt(m.total), el("small", null, " / " + m.full)), el("div", { class: "muted small" }, "คะแนนรวม")),
+        el("div", null, el("div", { class: "big-score" }, fmt(m.total), el("small", null, " / " + m.full)),
+          el("div", { class: "muted small" }, "คะแนนรวม" + (m.full ? " · คิดเป็น " + fmt(m.total / m.full * 100) + "%" : ""))),
         el("div", { class: "verdict-big " + (m.pass ? "ok" : "bad") }, m.pass ? "ผ่าน" : "ไม่ผ่าน",
           el("div", { class: "small muted", style: "font-weight:400" }, "เกณฑ์วุฒิ" + (level ? level.name : "") + " · ต้องผ่านทุกวิชา"))),
-      el("div", { class: "table-wrap" }, el("table", null,
+      el("div", { class: "table-wrap" }, el("table", { class: "mock-table" },
         el("thead", null, el("tr", null, el("th", null, "วิชา"), el("th", { class: "num" }, "ถูก"), el("th", { class: "num" }, "คะแนน"),
-          el("th", { class: "num" }, "เกณฑ์ผ่าน"), el("th", null, "ผล"))),
+          el("th", { class: "num" }, "ทำได้"), el("th", { class: "num" }, "เกณฑ์ผ่าน"), el("th", null, "ผล"))),
         el("tbody", null, App.CONFIG.subjects.map(function (s) {
-          var r = m.subjects[s.id];
+          var r = m.subjects[s.id], v = App.Scoring.vsPass(r);
           return el("tr", null,
             el("td", null, s.name, r.total && r.total !== r.expected ? el("div", { class: "small muted" }, "ชุดนี้มี " + r.total + " ข้อ (ข้อละ " + fmt(r.perQuestion) + " คะแนน)") : null),
             el("td", { class: "num" }, r.correct + "/" + r.total,
               r.unanswered ? el("div", { class: "small muted" }, "ไม่ตอบ " + r.unanswered + " (นับ 0)") : null),
             el("td", { class: "num" }, fmt(r.score) + "/" + r.full),
+            el("td", { class: "num vs-pass" }, v ? el("b", { class: r.pass ? "ok" : "bad" }, fmt(v.pct) + "%") : "-",
+              v ? el("div", { class: "small muted" }, Math.abs(v.diff) < 0.005 ? "พอดีเกณฑ์" : (v.diff > 0 ? "เกินเกณฑ์ " : "ขาดอีก ") + fmt(Math.abs(v.diff)) + "%") : null,
+              v && v.moreCorrect ? el("div", { class: "small muted" }, "(ถูกเพิ่ม " + v.moreCorrect + " ข้อ)") : null),
             el("td", { class: "num" }, fmt(r.passScore) + " (" + r.passPct + "%)"),
             el("td", null, r.pass === null ? el("span", { class: "badge" }, "ไม่มีข้อ") :
               el("span", { class: "badge " + (r.pass ? "ok" : "bad") }, r.pass ? "ผ่าน" : "ไม่ผ่าน")));
