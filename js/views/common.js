@@ -254,7 +254,7 @@ App.ui = (function () {
       (o === "claude" ? " (ความมั่นใจ: " + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + ")" : ""));
     ["claude_written", "claude_choices", "rewritten_by_source"].forEach(function (x) { if (f.indexOf(x) >= 0) lines.push(App.FLAG_LABELS[x]); });
     if (q.explanation) lines.push("คำอธิบาย: " + (q.explanation_origin === "claude" ? "Claude เขียน" : "จากต้นทาง"));
-    if (q.verified) lines.push("✓ Tee ตรวจแล้ว"); else if (isVerified(q)) lines.push("✓ คุณยืนยันเฉลยแล้ว");
+    if (q.verified) lines.push("✓ ผู้ใช้ยืนยันเฉลยแล้ว"); else if (isVerified(q)) lines.push("✓ คุณยืนยันเฉลยแล้ว");
     return el("div", { class: "origin-box small" }, lines.map(function (l) { return el("div", null, l); }),
       q.note && f.indexOf("answer_disputed") < 0 ? el("div", null, el("strong", null, "หมายเหตุ: "), q.note) : null,
       credit(q));
