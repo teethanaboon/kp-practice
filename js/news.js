@@ -96,7 +96,8 @@ App.News = (function () {
   }
 
   /* ---------- บอทมุมจอ ---------- */
-  function busy() { return !!(App.state && App.state.liveExam); }
+  // กำลังสอบ รวมตอนพักอยู่ในหน้าสอบ (กดทำต่อแล้วหน้าไม่เปลี่ยน บอทจะค้างทับข้อสอบ)
+  function busy() { return !!(App.state && App.state.liveExam) || /^#\/exam\/run/.test(location.hash); }
   function pop() {
     if (bot || busy() || (location.hash || "").indexOf("#/news") === 0) return;
     var q = fresh();
@@ -307,5 +308,5 @@ App.News = (function () {
     });
   }
 
-  return { start: start, view: view, check: check, timeAlert: timeAlert };
+  return { start: start, view: view, check: check, timeAlert: timeAlert, hideAlert: dropAlert };
 })();

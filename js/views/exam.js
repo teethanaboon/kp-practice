@@ -22,10 +22,12 @@
       cur.elsewhere ? el("div", { class: "small muted" }, "ทำค้างไว้ที่อีกเครื่อง · บันทึกล่าสุด " + App.util.thaiDateTime(App.Exam.savedOf(cur))) : null);
   }
   var resuming = false;
-  async function resumeExam() {
+  async function resumeExam(e) {
     if (resuming) return;
+    var b = e && e.currentTarget, text = b && b.textContent;
     resuming = true;
-    try { await doResume(); } finally { resuming = false; }
+    if (b) { b.disabled = true; b.textContent = "กำลังเปิดข้อสอบ…"; }   // ออนไลน์ต้องดึงข้อมูลล่าสุดก่อน (เวลายังหยุดอยู่)
+    try { await doResume(); } finally { resuming = false; if (b) { b.disabled = false; b.textContent = text; } }
   }
   async function doResume() {
     var store = App.ctx.store, dev = App.Exam.device();
@@ -146,6 +148,7 @@
     if (s.pausedAt) {   // พักอยู่: ไม่แสดงโจทย์ เวลาไม่เดินจนกว่าจะกดทำต่อ
       var ps = App.Exam.summary(s), prem = App.Exam.remaining(s, Date.now());
       ui.setTitle("พักสอบ");
+      var goOn = el("button", { class: "btn primary", type: "button", onclick: resumeExam }, prem !== null ? "ทำต่อ (เริ่มนับเวลาต่อ)" : "ทำต่อ");
       root.appendChild(el("div", { class: "card pause-card" },
         el("h1", null, "⏸ พักสอบอยู่"),
         s.elsewhere ? el("p", { class: "notice warn" }, (s.running ? "การสอบนี้เปิดทำอยู่ที่อีกเครื่อง" : "การสอบนี้พักไว้ที่อีกเครื่อง") +
@@ -156,8 +159,8 @@
         el("p", null, "ตอบแล้ว " + ps.answered + "/" + ps.total + " ข้อ · คำตอบยังอยู่ครบ"),
         el("p", { class: "small muted" }, whereText()),
         el("div", { class: "btn-row" },
-          el("button", { class: "btn primary", type: "button", onclick: resumeExam }, prem !== null ? "ทำต่อ (เริ่มนับเวลาต่อ)" : "ทำต่อ"),
-          el("a", { class: "btn", href: "#/" }, "หน้าแรก"))));
+          goOn, el("a", { class: "btn", href: "#/" }, "ออกไปหน้าแรก"))));
+      goOn.focus({ preventScroll: true });
       return;
     }
 
@@ -170,10 +173,10 @@
 
     if (App.Timer.isTimeUp(s.endAt, Date.now())) { finish(true); return; }
 
-    // โหมดสอบ: ซ่อนเมนู และถามก่อนออกทุกทาง (โลโก้ ลิงก์ ปุ่มย้อนกลับ)
+    // โหมดสอบ: ซ่อนเมนู และพักสอบให้ก่อนออกทุกทาง (โลโก้ ลิงก์ ปุ่มย้อนกลับ)
     document.body.classList.add("in-exam");
     App.router.onLeave(function () { document.body.classList.remove("in-exam"); });
-    App.router.setGuard(pauseAsk);
+    App.router.setGuard(pauseNow);
     App.Exam.beat(s.id, Date.now());
     App.state.liveExam = s.id;
     App.router.onLeave(function () { App.state.liveExam = null; });
@@ -208,7 +211,7 @@
         sheetBtn,
         el("button", { class: "btn small" + (App.state.scratchOpen ? " on" : ""), type: "button", "aria-pressed": App.state.scratchOpen ? "true" : "false", "aria-label": App.state.scratchOpen ? "ซ่อนกระดาษทด" : "เปิดกระดาษทด",
           onclick: function () { App.state.scratchOpen = !App.state.scratchOpen; App.state.scratchFocus = App.state.scratchOpen; App.router.render(); } }, "✎ ทด"),
-        el("button", { class: "btn small pause-btn", type: "button", "aria-label": "พักสอบ", onclick: function () { pauseAsk("#/exam"); } }, "⏸ พัก"),
+        el("button", { class: "btn small pause-btn", type: "button", "aria-label": "พักสอบ", onclick: pauseNow }, "⏸ พัก"),
         el("button", { class: "btn small submit-btn" + (isLast ? " primary" : ""), type: "button", onclick: submitAsk }, "ส่งคำตอบ"))));
     root.appendChild(warnEl);
     if (isRound && s.current === 0) root.appendChild(el("p", { class: "small muted" },
@@ -320,26 +323,19 @@
       tick();
     }
 
-    // ออกระหว่างสอบ = พักสอบ (หยุดเวลา คำตอบไม่หาย) target = หน้าที่จะไป
-    function pauseAsk(target) {
-      var x = App.Exam.summary(s), asked = Date.now();   // กดยืนยันพัก = เวลาหยุดตั้งแต่ตอนเปิดกล่องนี้
-      App.ui.modal({
-        title: "พักสอบและออกจากหน้านี้?",
-        body: [
-          el("div", { class: "notice ok" }, "คำตอบที่ทำไว้ " + x.answered + " ข้อไม่หาย" + (s.endAt ? " และเวลาจะหยุดนับตั้งแต่ตอนที่เปิดกล่องนี้" : "")),
-          el("p", null, "กลับมากด \"ทำต่อ\" ได้ที่หน้าแรกหรือหน้าสอบเสมือนจริง" + (s.endAt ? " เวลาจะเริ่มนับต่อจากเดิม" : "")),
-          el("p", { class: "small muted" }, whereText())
-        ],
-        buttons: [{ text: "พักสอบและออก", value: "pause" }, { text: "ทำข้อสอบต่อ", value: "cancel", primary: true, focus: true }]
-      }).then(function (v) {
-        if (v !== "pause" || done) return;
-        save();
-        App.Exam.pause(s, asked);
-        store.set("inProgress", s);
-        if (online()) App.Online.syncNow();   // ส่งขึ้นคลาวด์ทันที เผื่อไปทำต่อเครื่องอื่นเลย
-        App.router.setGuard(null);
-        location.hash = target === "#/exam/run" ? "#/exam" : target;
-      });
+    // กดพัก หรือจะออกจากหน้าสอบ (โลโก้ ปุ่มย้อนกลับ) = นาฬิกาหยุดทันที ไม่ต้องยืนยัน
+    // อยู่หน้าเดิม แต่เปลี่ยนเป็นหน้าพัก (ไม่แสดงโจทย์) กดทำต่อแล้วเวลาเดินต่อจากเดิม
+    function pauseNow() {
+      if (done) return;
+      var now = Date.now();
+      if (App.Timer.isTimeUp(s.endAt, now)) { finish(true); return; }
+      save();
+      App.Exam.pause(s, now);
+      store.set("inProgress", s);
+      if (App.News && App.News.hideAlert) App.News.hideAlert();
+      App.router.render();
+      window.scrollTo(0, 0);
+      if (online()) App.Online.syncNow();   // ส่งขึ้นคลาวด์ทันที เผื่อไปทำต่อเครื่องอื่นเลย
     }
 
     // กล่องยืนยันของแอป (แทน window.confirm) บอกจำนวนข้อที่ยังไม่ได้ตอบ/ทำเครื่องหมาย และพาไปข้อนั้นได้
