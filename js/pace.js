@@ -45,6 +45,10 @@ App.Pace = (function () {
     };
   }
 
+  // เวลาคิดรวม (วินาที) จาก state.times
+  function totalSec(times) {
+    return Object.keys(times || {}).reduce(function (n, id) { return n + (times[id] || 0); }, 0) / 1000;
+  }
   function pack(ids, times) {
     if (!times) return undefined;
     return ids.map(function (id) { return Math.round((times[id] || 0) / 1000); });
@@ -101,6 +105,6 @@ App.Pace = (function () {
 
   return {
     GAP_MS: GAP_MS, CAP_MS: CAP_MS, RUSH_SEC: RUSH_SEC, target: target, skipSec: skipSec,
-    add: add, clock: clock, pack: pack, unpack: unpack, kind: kind, summary: summary, byTopic: byTopic
+    add: add, clock: clock, totalSec: totalSec, pack: pack, unpack: unpack, kind: kind, summary: summary, byTopic: byTopic
   };
 })();

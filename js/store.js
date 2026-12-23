@@ -3,7 +3,8 @@
 window.App = window.App || {};
 
 App.Store = (function () {
-  var KEYS = ["settings", "attempts", "inProgress", "practice", "qstats", "reports", "verifiedOverrides", "flashcards", "deletedAttempts"];
+  var KEYS = ["settings", "attempts", "inProgress", "practice", "qstats", "reports", "verifiedOverrides", "flashcards", "deletedAttempts",
+    "unverified", "clearedAt"];
   var DEFAULTS = {
     settings: function () {
       return {
@@ -19,7 +20,8 @@ App.Store = (function () {
         examDate: "2027-07-25",     // วันสอบ YYYY-MM-DD (ใช้เมื่อ examCustom)
         examSetAt: 0,               // เวลาที่แก้รอบ/วันสอบล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
         planSize: 30,               // จำนวนข้อต่อวันของ "แผนวันนี้"
-        planSetAt: 0                // เวลาที่แก้ planSize ล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
+        planSetAt: 0,               // เวลาที่แก้ planSize ล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
+        prefsAt: 0                  // เวลาที่แก้วุฒิ/ที่มาเฉลย/ตัวเลือกระหว่างสอบล่าสุด (ใช้ซิงก์ข้ามเครื่อง)
       };
     },
     attempts: function () { return []; },
@@ -29,8 +31,67 @@ App.Store = (function () {
     reports: function () { return []; },
     verifiedOverrides: function () { return {}; },
     flashcards: function () { return {}; },
-    deletedAttempts: function () { return {}; }   // {id: เวลาที่ลบ} กันการซิงก์ดึงรายการที่ลบแล้วกลับมา
+    deletedAttempts: function () { return {}; },  // {id: เวลาที่ลบ} กันการซิงก์ดึงรายการที่ลบแล้วกลับมา (รวมชุดฝึก/สอบที่ยกเลิก)
+    unverified: function () { return {}; },       // {qid: เวลาที่ยกเลิกการยืนยันเฉลย} กันการซิงก์ดึงการยืนยันกลับมา
+    clearedAt: function () { return 0; }          // เวลาที่ล้างข้อมูลทั้งบัญชี: เครื่องอื่นลบข้อมูลที่เก่ากว่านี้ตอนซิงก์
   };
+
+  function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  // ค่าที่ผิดชนิด (ไฟล์สำรองเสีย ฯลฯ) ใช้ค่าเริ่มต้นแทน ไม่ให้ทั้งแอปพัง
+  function sane(key, v) {
+    if (!DEFAULTS[key]) return v;
+    var d = DEFAULTS[key]();
+    if (Array.isArray(d)) return Array.isArray(v) ? v : d;
+    if (isObj(d)) return isObj(v) ? v : d;
+    if (typeof d === "number") return +v || 0;
+    return isObj(v) && Array.isArray(v.questionIds) ? v : d;   // inProgress, practice
+  }
+  function run(v) {   // ชุดที่ทำค้าง
+    if (!isObj(v) || !v.id || !Array.isArray(v.questionIds) || !v.questionIds.length) return null;
+    return isObj(v.answers) ? v : Object.assign({}, v, { answers: {} });
+  }
+  /* ตัดรายการที่เสียออกจากข้อมูลที่นำเข้า/ซิงก์มา (คืนสำเนา) */
+  function clean(d) {
+    var out = Object.assign({}, d);
+    if (d.attempts) out.attempts = d.attempts.filter(function (a) { return isObj(a) && a.id; }).map(function (a) {
+      if (Array.isArray(a.questionIds) && isObj(a.answers) && isObj(a.scores)) return a;
+      return Object.assign({}, a, { questionIds: Array.isArray(a.questionIds) ? a.questionIds : [],
+        answers: isObj(a.answers) ? a.answers : {}, scores: isObj(a.scores) ? a.scores : {} });
+    });
+    if (d.reports) out.reports = d.reports.filter(function (r) { return isObj(r) && r.qid; });
+    ["qstats", "flashcards"].forEach(function (k) {
+      if (!d[k]) return;
+      out[k] = {};
+      Object.keys(d[k]).forEach(function (id) { if (isObj(d[k][id])) out[k][id] = d[k][id]; });
+    });
+    ["inProgress", "practice"].forEach(function (k) { if (d[k] !== undefined) out[k] = run(d[k]); });
+    return out;
+  }
+  // เฉพาะข้อมูลที่เกิดหลังเวลา at (ใช้หลังล้างข้อมูลทั้งบัญชี)
+  function after(d, at) {
+    var out = Object.assign({}, d), newer = function (k, field) {
+      if (!d[k]) return;
+      out[k] = {};
+      Object.keys(d[k]).forEach(function (id) { if ((+d[k][id][field] || 0) > at) out[k][id] = d[k][id]; });
+    };
+    if (d.attempts) out.attempts = d.attempts.filter(function (a) { return (a.finishedAt || 0) > at; });
+    newer("qstats", "lastAt"); newer("flashcards", "lastAt");
+    ["inProgress", "practice"].forEach(function (k) { if (d[k] && !((d[k].startedAt || 0) > at)) out[k] = null; });
+    if (d.verifiedOverrides) {
+      out.verifiedOverrides = {};
+      Object.keys(d.verifiedOverrides).forEach(function (id) { if (stamp(d.verifiedOverrides[id]) > at) out.verifiedOverrides[id] = d.verifiedOverrides[id]; });
+    }
+    return out;
+  }
+  // เวลาที่ยืนยันเฉลย (ค่ารุ่นเก่าเป็น true ไม่มีเวลา)
+  function stamp(v) { return typeof v === "number" ? v : v ? 1 : 0; }
+  // เวลาที่แก้ตั้งค่า: ค่ารุ่นเก่าที่ไม่มีเวลา แต่ต่างจากค่าเริ่มต้น ถือว่าผู้ใช้เคยตั้งไว้
+  var PREFS = ["level", "mockOrigins", "scratchpad", "sound"];
+  function prefStamp(s) {
+    if (s.prefsAt) return s.prefsAt;
+    var d = DEFAULTS.settings();
+    return PREFS.some(function (k) { return JSON.stringify(s[k]) !== JSON.stringify(d[k]); }) ? 1 : 0;
+  }
 
   function memoryStorage() {
     var m = {};
@@ -62,7 +123,7 @@ App.Store = (function () {
       try {
         var v = JSON.parse(raw);
         if (key === "settings") return mergeSettings(v);
-        return v;
+        return sane(key, v);
       } catch (e) {
         return DEFAULTS[key] ? DEFAULTS[key]() : null;
       }
@@ -73,7 +134,8 @@ App.Store = (function () {
         if (value === null || value === undefined) storage.removeItem(prefix + key);
         else storage.setItem(prefix + key, JSON.stringify(value));
         return true;
-      } catch (e) {
+      } catch (e) {   // ส่วนใหญ่คือพื้นที่เก็บข้อมูลของเบราว์เซอร์เต็ม → บอกผู้ใช้ ไม่ให้หายเงียบ
+        if (App.onSaveFail) App.onSaveFail(e);
         return false;
       }
     }
@@ -146,6 +208,16 @@ App.Store = (function () {
       if (s && s.id) update("deletedAttempts", function (m) { m[s.id] = Date.now(); return m; });
       set("inProgress", null);
     }
+    // ทิ้งชุดฝึกที่ค้างอยู่ (เริ่มชุดใหม่ทับ/ยกเลิก)
+    function dropPractice() {
+      var s = get("practice");
+      if (s && s.id) update("deletedAttempts", function (m) { m[s.id] = Date.now(); return m; });
+      set("practice", null);
+    }
+    function setVerified(qid, on) {
+      update("verifiedOverrides", function (v) { if (on) v[qid] = Date.now(); else delete v[qid]; return v; });
+      update("unverified", function (m) { if (on) delete m[qid]; else m[qid] = Date.now(); return m; });
+    }
 
     function exportAll() {
       var data = {};
@@ -177,18 +249,39 @@ App.Store = (function () {
     function importAll(obj) {
       var v = validateImport(obj);
       if (!v.ok) return v;
-      KEYS.forEach(function (k) { if (obj.data[k] !== undefined) set(k, obj.data[k]); });
+      var d = clean(obj.data);
+      KEYS.forEach(function (k) { if (d[k] !== undefined) set(k, d[k]); });
       if (obj.data.attempts !== undefined && obj.data.deletedAttempts === undefined) set("deletedAttempts", null); // ไฟล์รุ่นเก่า
       return v;
     }
 
     /* รวมข้อมูลจากอีกเครื่องเข้ากับเครื่องนี้ (ไม่ลบของเดิม)
        attempts/reports: รวมโดยไม่ซ้ำ id/เวลา (ยกเว้น attempts ที่เครื่องใดเครื่องหนึ่งลบแล้ว), qstats/flashcards: ใช้รายการที่อัปเดตล่าสุดต่อข้อ,
-       verifiedOverrides: รวมกัน, inProgress: ดู App.Exam.mergeProgress, settings/practice: คงของเครื่องนี้ */
-    function mergeImport(obj) {
+       verifiedOverrides: รวมกันตามเวลาล่าสุด, inProgress: ดู App.Exam.mergeProgress, practice: ของเครื่องนี้ก่อน ถ้าไม่มีใช้ของอีกเครื่อง,
+       settings: วุฒิ/ที่มาเฉลย/รอบสอบ/ขนาดแผน ใช้ค่าที่แก้ล่าสุด ส่วนธีมและขนาดตัวอักษรคงของเครื่องนี้
+       opts.sync = มาจากคลาวด์ของบัญชีเดียวกัน (ทำตามการล้างข้อมูลจากเครื่องอื่นด้วย) */
+    function mergeImport(obj, opts) {
       var v = validateImport(obj);
       if (!v.ok) return v;
-      var d = obj.data;
+      var d = clean(obj.data);
+      if (opts && opts.sync) {
+        var mineAt = get("clearedAt"), theirAt = +d.clearedAt || 0;
+        if (theirAt > mineAt) {
+          var kept = after(exportAll().data, theirAt);
+          ["attempts", "qstats", "flashcards", "inProgress", "practice", "verifiedOverrides"].forEach(function (k) { set(k, kept[k]); });
+          set("clearedAt", theirAt);
+        } else if (mineAt > theirAt) d = after(d, mineAt);   // ล้างที่เครื่องนี้แล้วแต่คลาวด์ยังเป็นของเก่า
+      }
+      if (d.settings) {
+        var them = mergeSettings(d.settings), raw = null;
+        try { raw = storage.getItem(prefix + "settings"); } catch (e) { /* ข้าม */ }
+        if (raw === null) set("settings", them);   // เครื่องใหม่/เพิ่งล็อกอิน: ใช้ตั้งค่าเดิมของบัญชีทั้งหมด
+        else if (prefStamp(them) > prefStamp(get("settings"))) update("settings", function (s) {
+          PREFS.forEach(function (k) { s[k] = them[k]; });
+          s.prefsAt = prefStamp(them);
+          return s;
+        });
+      }
       if (d.deletedAttempts) update("deletedAttempts", function (m) { return Object.assign({}, d.deletedAttempts, m); });
       var gone = get("deletedAttempts");
       if (Array.isArray(d.attempts) || d.deletedAttempts) update("attempts", function (list) {
@@ -204,11 +297,16 @@ App.Store = (function () {
         var best = App.Exam.mergeProgress(mine, d.inProgress, get("attempts"), gone, App.state && App.state.liveExam);
         if (best !== mine) set("inProgress", best);
       }
+      var done = {}, open = function (s) { return !!run(s) && !gone[s.id] && !done[s.id]; };
+      get("attempts").forEach(function (a) { done[a.id] = true; });
+      var pm = get("practice"), pt = open(d.practice) ? d.practice : null, pick = open(pm) ? pm : pt;
+      if (pick && pt && pick.id === pt.id && (pt.savedAt || 0) > (pick.savedAt || 0) && !(App.state && App.state.livePractice === pick.id)) pick = pt;
+      if (pick !== pm) set("practice", pick);
       if (Array.isArray(d.reports)) update("reports", function (list) {
         var key = function (r) { return r.qid + "|" + r.at; };
         var seen = {};
         list.forEach(function (r) { seen[key(r)] = true; });
-        d.reports.forEach(function (r) { if (r && !seen[key(r)]) list.push(r); });
+        d.reports.forEach(function (r) { if (!seen[key(r)]) list.push(r); });
         return list;
       });
       ["qstats", "flashcards"].forEach(function (k) {
@@ -221,7 +319,16 @@ App.Store = (function () {
           return cur;
         });
       });
-      if (d.verifiedOverrides) update("verifiedOverrides", function (cur) { return Object.assign(cur, d.verifiedOverrides); });
+      if (isObj(d.unverified)) update("unverified", function (m) {
+        Object.keys(d.unverified).forEach(function (id) { m[id] = Math.max(+m[id] || 0, +d.unverified[id] || 0); });
+        return m;
+      });
+      if (d.verifiedOverrides || d.unverified) update("verifiedOverrides", function (cur) {
+        var off = get("unverified"), more = d.verifiedOverrides || {};
+        Object.keys(more).forEach(function (id) { if (stamp(more[id]) > stamp(cur[id])) cur[id] = more[id]; });
+        Object.keys(off).forEach(function (id) { if (cur[id] && stamp(cur[id]) <= off[id]) delete cur[id]; });
+        return cur;
+      });
       // รอบ/วันสอบ: ใช้ค่าที่แก้ล่าสุดจากเครื่องไหนก็ได้
       if (d.settings && (d.settings.examSetAt || 0) > (get("settings").examSetAt || 0)) update("settings", function (s) {
         s.examType = d.settings.examType; s.examDate = d.settings.examDate; s.examSetAt = d.settings.examSetAt;
@@ -240,7 +347,7 @@ App.Store = (function () {
 
     return {
       persistent: ok, get: get, set: set, update: update, recordAnswers: recordAnswers,
-      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt, dropProgress: dropProgress,
+      addAttempt: addAttempt, findAttempt: findAttempt, deleteAttempt: deleteAttempt, dropProgress: dropProgress, dropPractice: dropPractice, setVerified: setVerified,
       exportAll: exportAll, validateImport: validateImport, importAll: importAll, mergeImport: mergeImport, clearAll: clearAll
     };
   }

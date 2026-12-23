@@ -41,15 +41,16 @@ App.Plan = (function () {
     return s;
   }
 
-  // ข้อที่ถึงกำหนดทบทวน ณ เวลา at เรียงจากค้างนานสุด (ขั้นต่ำก่อนถ้าครบกำหนดวันเดียวกัน)
+  // ข้อที่ถึงกำหนดทบทวน ณ เวลา at เรียงจากค้างนานสุด (ขั้นต่ำก่อนถ้าครบกำหนดวันเดียวกัน) กลุ่มข้อซ้ำเอามาข้อเดียว
   function dueList(questions, qstats, at) {
-    var out = [];
+    var out = [], root = App.Picker.rootFinder(questions), got = {};
     questions.forEach(function (q) {
-      if (q.format !== "mcq" || q.answer === null || q.answer === undefined || q.duplicate_of) return;
+      if (q.format !== "mcq" || q.answer === null || q.answer === undefined) return;
       var r = srs(qstats[q.id]);
       if (r && r.dueAt <= at) out.push({ q: q, box: r.box, dueAt: r.dueAt });
     });
-    return out.sort(function (a, b) { return a.dueAt - b.dueAt || a.box - b.box || (a.q.id < b.q.id ? -1 : 1); });
+    out.sort(function (a, b) { return a.dueAt - b.dueAt || a.box - b.box || (a.q.id < b.q.id ? -1 : 1); });
+    return out.filter(function (x) { var r = root(x.q); if (got[r]) return false; return (got[r] = true); });
   }
 
   /* น้ำหนักของแต่ละหมวดในผังข้อสอบ = จำนวนข้อในสนามจริง × ความอ่อน (0.5 = แม่นแล้ว … 2 = ผิดเกือบหมด)
@@ -90,8 +91,8 @@ App.Plan = (function () {
     var qstats = opts.qstats || {}, now = opts.now || Date.now(), rand = App.util.rng(opts.seed);
     var due = dueList(questions, qstats, now);
     var review = due.slice(0, Math.floor(n * REVIEW_SHARE)).map(function (x) { return x.q; });
-    var chosen = review.slice(), got = {};
-    chosen.forEach(function (q) { got[q.id] = true; });
+    var chosen = review.slice(), got = {}, root = App.Picker.rootFinder(questions);
+    chosen.forEach(function (q) { got[q.id] = got[root(q)] = true; });
 
     // เลี่ยงข้อที่เคยทำ: ยังไม่เคย → เคยทำนานแล้ว → ทำใน 7 วันนี้
     var avoid = {}, week = dayStart(now, -7);
@@ -108,7 +109,7 @@ App.Plan = (function () {
     if (chosen.length < n) take(pool.filter(function (q) { return !got[q.id]; }), n - chosen.length);
     var reviewIds = review.map(function (q) { return q.id; });
     due.slice(review.length).forEach(function (x) {
-      if (chosen.length < n && !got[x.q.id]) { got[x.q.id] = true; chosen.push(x.q); reviewIds.push(x.q.id); }
+      if (chosen.length < n && !got[x.q.id] && !got[root(x.q)]) { got[x.q.id] = true; chosen.push(x.q); reviewIds.push(x.q.id); }
     });
     return { questions: App.Picker.orderForExam(chosen, config), reviewIds: reviewIds, dueTotal: due.length };
   }

@@ -249,7 +249,7 @@ App.ui = (function () {
     ["claude_choices", "claude_written"].forEach(function (f) {
       if ((q.flags || []).indexOf(f) >= 0) out.push(el("span", { class: "badge warn" }, App.FLAG_LABELS[f]));
     });
-    var verified = q.verified || (App.ctx.store.get("verifiedOverrides") || {})[q.id];
+    var verified = q.verified || !!(App.ctx.store.get("verifiedOverrides") || {})[q.id];
     if (verified) out.push(el("span", { class: "badge primary" }, "✓ Tee ตรวจแล้ว"));
     return el("div", null, out);
   }
@@ -367,10 +367,7 @@ App.ui = (function () {
     function toggleVerify() {
       var cur = !!(store.get("verifiedOverrides") || {})[q.id];
       if (!cur && !window.confirm("ยืนยันว่าตรวจเฉลยข้อนี้กับตำรา/แหล่งที่เชื่อถือได้แล้ว และเฉลยที่แสดงถูกต้อง?")) return;
-      store.update("verifiedOverrides", function (v) {
-        if (cur) delete v[q.id]; else v[q.id] = true;
-        return v;
-      });
+      store.setVerified(q.id, !cur);
       savedMsg = cur ? "ยกเลิกการยืนยันแล้ว" : "บันทึกการยืนยันแล้ว";
       draw();
     }
@@ -434,7 +431,12 @@ App.ui = (function () {
         opts.title ? el("h2", { style: "margin-top:0" }, opts.title) : null,
         el("div", null, opts.body),
         el("div", { class: "btn-row modal-buttons" }, btns)));
-      function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close("cancel"); } }
+      function onKey(e) {
+        if (e.key === "Escape") { e.stopPropagation(); close("cancel"); return; }
+        if (e.key !== "Tab" || !btns.length) return;   // Tab วนอยู่ในกล่อง ไม่หลุดไปหน้าข้างหลัง
+        var last = btns[btns.length - 1], a = document.activeElement;
+        if (!box.contains(a) || (e.shiftKey ? a === btns[0] : a === last)) { e.preventDefault(); (e.shiftKey ? last : btns[0]).focus(); }
+      }
       function close(v) {
         box.remove();
         closeActive = null;

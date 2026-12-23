@@ -16,6 +16,7 @@
       qstats: store.get("qstats"), origins: store.get("settings").mockOrigins, now: now, seed: seed
     });
     if (!r.questions.length) return;
+    store.dropPractice();
     store.set("practice", {
       id: App.util.uid("practice"), mode: "practice", startedAt: now, daily: App.Plan.dayKey(now), dailyGoal: goal,
       reviewIds: r.reviewIds, feedback: "instant", filters: null, level: store.get("settings").level,

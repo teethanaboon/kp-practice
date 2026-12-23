@@ -11,6 +11,7 @@ App.Online = (function () {
   var P = "ocsc-mock:v1:";
   var AUTH_KEY = P + "auth", VER_KEY = P + "bankVersion";
   var CACHE = "ocsc-online-v1";
+  var OWNER_KEY = P + "owner", STASH = P + "stash:";   // บัญชีที่เป็นเจ้าของข้อมูลในเครื่องนี้
   var session = null, refreshing = null, bankVersion = null;
   var imgMemo = {};
   var api = { active: false };
@@ -38,12 +39,19 @@ App.Online = (function () {
   }
 
   function AuthError(msg) { var e = new Error(msg); e.auth = true; return e; }
+  // เซิร์ฟเวอร์ขัดข้องชั่วคราว (5xx/429): ลองใหม่ได้ ไม่ใช่เหตุให้ออกจากระบบ
+  function httpError(msg, r) {
+    var e = new Error(msg + " (HTTP " + r.status + ")");
+    e.temp = r.status >= 500 || r.status === 429;
+    return e;
+  }
 
   async function authPost(path, body, bearer) {
     var h = { apikey: KEY, "Content-Type": "application/json" };
     if (bearer) h.Authorization = "Bearer " + bearer;
     var r = await fetch(BASE + "/auth/v1/" + path, { method: "POST", headers: h, body: JSON.stringify(body || {}) });
     var j = await r.json().catch(function () { return {}; });
+    if (r.status >= 500 || (r.status === 429 && path.indexOf("refresh_token") >= 0)) throw httpError("ระบบล็อกอินขัดข้องชั่วคราว ลองใหม่อีกครั้ง", r);
     if (!r.ok) throw AuthError(thaiAuthError(j.error_code || j.code, j.msg || j.error_description || j.message || ("HTTP " + r.status)));
     return j;
   }
@@ -63,15 +71,24 @@ App.Online = (function () {
 
   async function token() {
     if (!session) throw AuthError("ยังไม่ได้เข้าสู่ระบบ");
-    if (session.expires_at - 60 > Date.now() / 1000) return session.access_token;
-    if (!refreshing) {
-      refreshing = authPost("token?grant_type=refresh_token", { refresh_token: session.refresh_token })
-        .then(function (j) { setSession(j); })
-        .finally(function () { refreshing = null; });
-    }
+    adopt();
+    if (fresh()) return session.access_token;
+    if (!refreshing) refreshing = oneTab(renew).finally(function () { refreshing = null; });
     await refreshing;
     return session.access_token;
   }
+  function fresh() { return session.expires_at - 60 > Date.now() / 1000; }
+  // เปิดหลายแท็บ: ใช้ session ล่าสุดที่แท็บอื่นต่ออายุไว้ (ใช้ refresh token เก่าซ้ำจะโดนให้ออกจากระบบ)
+  function adopt() {
+    var s = loadSession();
+    if (!s || (session.user_id && s.user_id !== session.user_id)) throw AuthError("บัญชีที่ใช้ในเครื่องนี้เปลี่ยนไปจากแท็บอื่น กรุณาเข้าสู่ระบบใหม่");
+    if (s.expires_at > session.expires_at) session = s;
+  }
+  async function renew() {
+    adopt();
+    if (!fresh()) setSession(await authPost("token?grant_type=refresh_token", { refresh_token: session.refresh_token }));
+  }
+  function oneTab(fn) { return navigator.locks ? navigator.locks.request(P + "refresh", fn) : fn(); }
 
   async function call(path, opts) {
     opts = opts || {};
@@ -100,7 +117,7 @@ App.Online = (function () {
 
   async function fetchUser() {
     var r = await call("/auth/v1/user");
-    if (!r.ok) throw AuthError("เข้าสู่ระบบไม่สำเร็จ");
+    if (!r.ok) throw r.status >= 500 ? httpError("ระบบล็อกอินขัดข้องชั่วคราว", r) : AuthError("เข้าสู่ระบบไม่สำเร็จ");
     var u = await r.json();
     session.user_id = u.id; session.email = u.email;
     localStorage.setItem(AUTH_KEY, JSON.stringify(session));
@@ -172,7 +189,7 @@ App.Online = (function () {
   /* ---------- สิทธิ์ ---------- */
   async function allowRow() {
     var r = await call("/rest/v1/allowed_emails?select=email,is_admin");
-    if (!r.ok) throw new Error("ตรวจสิทธิ์ไม่สำเร็จ (HTTP " + r.status + ")");
+    if (!r.ok) throw httpError("ตรวจสิทธิ์ไม่สำเร็จ", r);
     var rows = await r.json();
     return rows[0] || null;
   }
@@ -191,6 +208,7 @@ App.Online = (function () {
     var cache = await openCache(), ver = null;
     var r = await call("/storage/v1/object/authenticated/content/version.json", { cache: "no-store" });
     if (r.ok) ver = await r.json();
+    else if (r.status >= 500 || r.status === 429) throw httpError("โหลดคลังข้อสอบไม่สำเร็จ", r);
     else throw new Error("ยังไม่มีคลังข้อสอบบนเซิร์ฟเวอร์ — ให้ผู้ดูแลอัปโหลดที่หน้า #/upload ก่อน");
     bankVersion = ver.hash;
     if (cache && localStorage.getItem(VER_KEY) === ver.hash) {
@@ -199,13 +217,22 @@ App.Online = (function () {
     }
     status("กำลังดาวน์โหลดคลังข้อสอบ " + (ver.questionCount || "") + " ข้อ (ครั้งแรกหรือมีอัปเดต)...");
     var b = await call("/storage/v1/object/authenticated/content/bank.json", { cache: "no-store" });
-    if (!b.ok) throw new Error("โหลดคลังข้อสอบไม่สำเร็จ (HTTP " + b.status + ")");
+    if (!b.ok) throw httpError("โหลดคลังข้อสอบไม่สำเร็จ", b);
     var text = await b.text();
     if (cache) {
-      await cache.put("bank.json", new Response(text, { headers: { "Content-Type": "application/json" } }));
-      localStorage.setItem(VER_KEY, ver.hash);
+      try {
+        await cache.put("bank.json", new Response(text, { headers: { "Content-Type": "application/json" } }));
+        localStorage.setItem(VER_KEY, ver.hash);
+        dropOldImages(cache, ver.hash);
+      } catch (e) { localStorage.removeItem(VER_KEY); /* พื้นที่เต็ม: ใช้คลังที่เพิ่งโหลดไปก่อน ครั้งหน้าโหลดใหม่ */ }
     }
     return JSON.parse(text);
+  }
+  // รูปแคชแยกตามเวอร์ชันคลัง: ลบของเวอร์ชันเก่า ไม่ให้กินที่เครื่องเพิ่มขึ้นเรื่อย ๆ
+  function dropOldImages(cache, hash) {
+    cache.keys().then(function (ks) {
+      ks.forEach(function (k) { if (k.url.indexOf("?v=") >= 0 && k.url.indexOf("?v=" + hash) < 0) cache.delete(k); });
+    }).catch(function () { /* ข้าม */ });
   }
 
   async function cachedBank() {
@@ -228,7 +255,7 @@ App.Online = (function () {
         if (!resp) {
           resp = await call("/storage/v1/object/authenticated/content/" + encodeURI(name));
           if (!resp.ok) throw new Error("โหลดรูปไม่ได้");
-          if (cache) await cache.put(key, resp.clone());
+          if (cache) try { await cache.put(key, resp.clone()); } catch (e) { /* พื้นที่เต็ม: แสดงรูปได้ แค่ไม่เก็บแคช */ }
         }
         return URL.createObjectURL(await resp.blob());
       })();
@@ -238,16 +265,22 @@ App.Online = (function () {
   }
 
   /* ---------- ซิงก์ประวัติ ---------- */
-  var pushTimer = null, pushing = false, suppress = false, syncLabel = null, lastState = "";
+  var pushTimer = null, pushing = false, suppress = false, syncLabel = null, lastState = "", expired = false;
   function syncState(t) { lastState = t; if (syncLabel) syncLabel.textContent = t; }
+  // session หมดอายุ/ถูกยกเลิกระหว่างใช้งาน: ลองซ้ำไปก็ไม่หาย ต้องล็อกอินใหม่ (ข้อมูลในเครื่องยังอยู่ ล็อกอินแล้วซิงก์ให้)
+  function sessionLost() {
+    expired = true;
+    syncState("⚠ ต้องเข้าสู่ระบบใหม่ (กดที่นี่)");
+    if (syncLabel) { syncLabel.setAttribute("role", "button"); syncLabel.setAttribute("tabindex", "0"); syncLabel.classList.add("bad"); }
+  }
 
   async function pullInto(store) {
     var r = await call("/rest/v1/user_data?select=data", { cache: "no-store" });
-    if (!r.ok) throw new Error("ดึงประวัติไม่สำเร็จ (HTTP " + r.status + ")");
+    if (!r.ok) throw httpError("ดึงประวัติไม่สำเร็จ", r);
     var rows = await r.json();
     if (rows.length && rows[0].data) {
       suppress = true;
-      try { store.mergeImport(rows[0].data); } finally { suppress = false; }
+      try { store.mergeImport(rows[0].data, { sync: true }); } finally { suppress = false; }
       return true;
     }
     return false;
@@ -281,7 +314,7 @@ App.Online = (function () {
   }
 
   function schedulePush(delay) {
-    if (suppress || !api.active) return;
+    if (suppress || !api.active || expired) return;
     syncState("รอซิงก์…");
     clearTimeout(pushTimer);
     pushTimer = setTimeout(function () { push(false).catch(function () { /* จัดการใน push */ }); }, delay || 4000);
@@ -308,8 +341,10 @@ App.Online = (function () {
       if (!r.ok) throw new Error("HTTP " + r.status);
       syncState("ซิงก์แล้ว " + new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }));
     } catch (e) {
-      syncState("ซิงก์ไม่สำเร็จ จะลองใหม่");
-      if (!final) { pushing = false; schedulePush(30000); return; }
+      if (e.auth) { sessionLost(); if (final) throw e; return; }
+      if (!final) { pushing = false; schedulePush(30000); }
+      syncState("ซิงก์ไม่สำเร็จ จะลองใหม่");   // หลัง schedulePush ไม่งั้นถูกเขียนทับเป็น "รอซิงก์"
+      if (!final) return;
       throw e;
     } finally {
       pushing = false;
@@ -374,7 +409,8 @@ App.Online = (function () {
     clearTimeout(pushTimer);
     pushTimer = null;
     suppress = true;
-    try { App.ctx.store.clearAll(); } finally { suppress = false; }
+    // clearedAt: เครื่องอื่นที่ยังมีข้อมูลเก่าจะลบตามตอนซิงก์ แทนที่จะส่งของเก่ากลับขึ้นมา
+    try { App.ctx.store.clearAll(); App.ctx.store.set("clearedAt", Date.now()); } finally { suppress = false; }
     var r = await call("/rest/v1/user_data?on_conflict=user_id", {
       method: "POST",
       headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
@@ -411,7 +447,10 @@ App.Online = (function () {
   function addNavExtras() {
     var nav = document.querySelector(".nav");
     if (!nav || nav.querySelector(".online-extra")) return;
-    syncLabel = el("span", { class: "online-extra online-sync", title: session.email || "" }, lastState || "ซิงก์แล้ว");
+    syncLabel = el("span", { class: "online-extra online-sync", title: session.email || "",
+      onclick: function () { if (expired) location.reload(); },
+      onkeydown: function (e) { if (expired && e.key === "Enter") location.reload(); } }, lastState || "ซิงก์แล้ว");
+    if (expired) sessionLost();
     nav.appendChild(syncLabel);
     nav.appendChild(el("a", { class: "online-extra", href: "#/scoreboard", "data-nav": "scoreboard" }, "🏆 อันดับ"));
     if (api.isAdmin) nav.appendChild(el("a", { class: "online-extra", href: "#/users", "data-nav": "users" }, "👥 ผู้ใช้"));
@@ -430,6 +469,12 @@ App.Online = (function () {
           });
       }
     }, "ออกจากระบบ"));
+    window.addEventListener("storage", function (e) {   // แท็บอื่นออกจากระบบ/เปลี่ยนบัญชี: แท็บนี้ต้องไม่เขียนข้อมูลบัญชีเดิมต่อ
+      if (e.key !== AUTH_KEY && e.key !== null) return;
+      var s = loadSession();
+      if (!s || s.user_id !== session.user_id) location.reload();
+    });
+    window.addEventListener("online", function () { schedulePush(500); });   // เน็ตกลับมา ซิงก์เลยไม่ต้องรอกดอะไร
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") { refresh(false); return; }
       if (pushTimer) push(true).catch(function () { /* ข้าม */ });
@@ -507,7 +552,7 @@ App.Online = (function () {
       if (e.auth) { setSession(null); loginView(e.message); return; }
       // เน็ตหลุด: ใช้คลังที่แคชไว้ในเครื่อง (ซิงก์ทีหลัง)
       var cached = await cachedBank().catch(function () { return null; });
-      if (cached && e instanceof TypeError) { await start(cached, false); syncState("ออฟไลน์ (ยังไม่ซิงก์)"); return; }
+      if (cached && (e instanceof TypeError || e.temp)) { await start(cached, false); syncState("ออฟไลน์ (ยังไม่ซิงก์)"); return; }
       show(el("div", { class: "card" },
         el("div", { class: "notice bad" }, "เปิดแอปไม่สำเร็จ: " + e.message),
         el("div", { class: "btn-row" },
@@ -516,7 +561,25 @@ App.Online = (function () {
     }
   }
 
+  /* ข้อมูลในเครื่องเป็นของบัญชีไหน: ถ้าคนละบัญชีกับที่ล็อกอิน (เช่น session เดิมหมดอายุแล้วอีกคนล็อกอิน)
+     ต้องไม่ปนกัน → พักของเดิมไว้ให้เจ้าของ แล้วเริ่มด้วยข้อมูลว่าง */
+  function claimLocal(uid) {
+    if (!uid) return;
+    var ls = App.Store.create(window.localStorage), owner = localStorage.getItem(OWNER_KEY);
+    if (owner && owner !== uid) {
+      try { localStorage.setItem(STASH + owner, JSON.stringify(ls.exportAll())); } catch (e) { /* พื้นที่เต็ม: ของที่ซิงก์แล้วยังอยู่บนคลาวด์ */ }
+      App.Store.KEYS.forEach(function (k) { localStorage.removeItem(P + k); });
+    }
+    localStorage.setItem(OWNER_KEY, uid);
+    var kept = localStorage.getItem(STASH + uid);
+    if (kept) {
+      try { ls.mergeImport(JSON.parse(kept)); } catch (e) { /* ข้าม */ }
+      localStorage.removeItem(STASH + uid);
+    }
+  }
+
   async function start(data, online) {
+    claimLocal(session && session.user_id);
     window.QUESTION_BANK = data.sets;
     window.QUESTION_BANK_META = data.meta;
     if (online) {
@@ -527,7 +590,7 @@ App.Online = (function () {
         await syncReports(ls);
         syncState("ซิงก์แล้ว");
       }
-      catch (e) { syncState("ซิงก์ไม่สำเร็จ จะลองใหม่"); }
+      catch (e) { if (e.auth) sessionLost(); else syncState("ซิงก์ไม่สำเร็จ จะลองใหม่"); }
     }
     App.storageOverride = syncingStorage();
     api.active = true;
@@ -714,6 +777,8 @@ App.Online = (function () {
                   catch (e) { say(e.message); }
                 } }, "ตั้งรหัสใหม่") : null,
                 me ? null : el("button", { class: "btn small", type: "button", onclick: async function () {
+                  if (!await App.ui.ask(u.is_admin ? "ถอดสิทธิ์ผู้ดูแล?" : "ตั้งเป็นผู้ดูแล?", u.email + (u.is_admin
+                    ? " จะจัดการผู้ใช้และอัปโหลดคลังไม่ได้อีก" : " จะเพิ่ม/ลบผู้ใช้ ตั้งรหัสผ่านให้คนอื่น และอัปโหลดคลังได้"), "ยืนยัน")) return;
                   try { await adminCall({ action: "set_admin", email: u.email, is_admin: !u.is_admin }); load(); } catch (e) { say(e.message); }
                 } }, u.is_admin ? "ถอดสิทธิ์ผู้ดูแล" : "ตั้งเป็นผู้ดูแล"),
                 me ? null : el("button", { class: "btn small danger", type: "button", onclick: async function () {

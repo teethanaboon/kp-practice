@@ -57,7 +57,7 @@ App.views.home = function (root) {
             el("input", {
               type: "radio", name: "level", value: lv.id, checked: settings.level === lv.id,
               onchange: function () {
-                store.update("settings", function (s) { s.level = lv.id; return s; });
+                store.update("settings", function (s) { s.level = lv.id; s.prefsAt = Date.now(); return s; });
                 App.router.render();
               }
             }),
@@ -144,7 +144,7 @@ App.views.home = function (root) {
   })));
 
   // สรุปคลัง
-  var c = bank.counts();
+  var c = bank.counts(), dup = bank.questions.filter(function (q) { return q.duplicate_of; }).length;
   root.appendChild(el("h2", null, "คลังข้อสอบตอนนี้"));
   var claude = c.byOrigin.claude || 0, none = c.byOrigin.none || 0;
   var src = (c.byOrigin.source || 0) + (c.byOrigin.source_unmarked || 0);
@@ -163,7 +163,8 @@ App.views.home = function (root) {
         return el("tr", null, el("td", null, s.name), el("td", { class: "num" }, all.length),
           el("td", { class: "num" }, ok), el("td", { class: "num" }, s.questions));
       })))),
-    el("p", { class: "small muted" }, "นำเข้าแล้ว " + bank.sets.length + " ชุด · คลังยังเพิ่มอยู่เรื่อย ๆ")));
+    el("p", { class: "small muted" }, "นำเข้าแล้ว " + bank.sets.length + " ชุด · " +
+      (dup ? "มีข้อที่ซ้ำกันข้ามเล่ม " + dup + " ข้อ ตอนฝึกและสอบนับเป็นข้อเดียว" : "คลังยังเพิ่มอยู่เรื่อย ๆ"))));
 
   // ล่าสุด
   var attempts = store.get("attempts").slice(-5).reverse();
@@ -186,9 +187,7 @@ App.views.home = function (root) {
   }
 
   function wrongCount() {
-    var qs = store.get("qstats"), n = 0;
-    Object.keys(qs).forEach(function (id) { var s = qs[id]; if (s && s.wrong > 0 && s.streak < 2 && bank.get(id)) n++; });
-    return n;
+    return App.Picker.filterPractice(bank.questions, { onlyWrong: true }, store.get("qstats")).length;
   }
 
   function passLine(level) {

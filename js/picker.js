@@ -163,12 +163,25 @@ App.Picker = (function () {
     return { questions: orderForExam(picked, config), shortfalls: shortfalls, bucketShortfalls: bucketShortfalls };
   }
 
-  /* กรองข้อสำหรับโหมดฝึก
+  // คืนฟังก์ชันหา id ตัวหลักของกลุ่มข้อซ้ำ (ข้อที่ไม่ซ้ำ = id ตัวเอง)
+  function rootFinder(questions) {
+    var by = {};
+    questions.forEach(function (q) { if (q.duplicate_of) by[q.id] = q.duplicate_of; });
+    return function (q) {
+      var id = q.id, n = 0;
+      while (by[id] && n++ < 9) id = by[id];
+      return id;
+    };
+  }
+
+  /* กรองข้อสำหรับโหมดฝึก · ข้อซ้ำในคลังนับและสุ่มเป็นข้อเดียว (ใช้ตัวหลักถ้าผ่านตัวกรอง)
      f: {subject, topics:[...], source:"real"|"bank"|"all", origins, onlyUnseen, onlyWrong} */
   function filterPractice(allQuestions, f, qstats) {
     f = f || {};
     qstats = qstats || {};
-    return allQuestions.filter(function (q) {
+    var root = rootFinder(allQuestions), seen = {}, best = {};
+    if (f.onlyUnseen) allQuestions.forEach(function (q) { var s = qstats[q.id]; if (s && s.seen > 0) seen[root(q)] = true; });
+    var list = allQuestions.filter(function (q) {
       if (!hasAnswer(q)) return false;
       if (f.subject && q.subject !== f.subject) return false;
       if (f.topics && f.topics.length && f.topics.indexOf(q.topic) < 0) return false;
@@ -176,10 +189,12 @@ App.Picker = (function () {
       if (f.source === "bank" && q.set_kind === "real_recall") return false;
       if (f.origins && !originAllowed(q, f.origins)) return false;
       var st = qstats[q.id];
-      if (f.onlyUnseen && st && st.seen > 0) return false;
+      if (f.onlyUnseen && seen[root(q)]) return false;
       if (f.onlyWrong && !(st && st.wrong > 0 && st.streak < 2)) return false;
       return true;
     });
+    list.forEach(function (q) { var r = root(q); if (!best[r] || q.id === r) best[r] = q; });
+    return list.filter(function (q) { return best[root(q)] === q; });
   }
 
   function pickPractice(allQuestions, f, n, qstats, seed) {
@@ -191,6 +206,6 @@ App.Picker = (function () {
   return {
     DEFAULT_ORIGINS: DEFAULT_ORIGINS, originAllowed: originAllowed, isMockEligible: isMockEligible,
     groupOf: groupOf, bucketOf: bucketOf, apportion: apportion, orderForExam: orderForExam, pickMock: pickMock, pickWeighted: pickWeighted,
-    filterPractice: filterPractice, pickPractice: pickPractice
+    rootFinder: rootFinder, filterPractice: filterPractice, pickPractice: pickPractice
   };
 })();

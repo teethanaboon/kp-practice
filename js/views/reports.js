@@ -63,7 +63,7 @@ App.views.reports = function (root) {
         el("td", { class: "small muted" }, q ? snippet(q.stem) : "ไม่พบข้อนี้ในคลังปัจจุบัน"),
         el("td", null, q && q.verified ? el("span", { class: "badge primary" }, "อยู่ในคลังแล้ว") : null),
         el("td", null, el("button", { class: "btn small", type: "button", onclick: function () {
-          store.update("verifiedOverrides", function (v) { delete v[id]; return v; });
+          store.setVerified(id, false);
           rerender();
         } }, "ยกเลิก")));
     }))))));

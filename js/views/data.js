@@ -21,7 +21,7 @@ App.views.data = function (root) {
     el("div", { class: "grid cols-3 stats" },
       stat(attempts.length, "ชุดที่ทำแล้ว"),
       stat(seen, "ข้อที่เคยทำ"),
-      stat(Object.keys(qstats).filter(function (k) { return qstats[k].wrong > 0 && qstats[k].streak < 2; }).length, "ข้อในสมุดข้อผิด"))));
+      stat(App.Picker.filterPractice(App.ctx.bank.questions, { onlyWrong: true }, qstats).length, "ข้อในสมุดข้อผิด"))));
 
   // ส่งออก
   root.appendChild(el("h2", null, online ? "1. ส่งออกไฟล์สำรอง (ไม่บังคับ)" : "1. ส่งออกข้อมูล"));

@@ -3,55 +3,61 @@
   var el = App.util.el;
 
   App.state = App.state || {};
-  function form() {
-    if (!App.state.practiceForm) {
-      App.state.practiceForm = {
-        subject: "analytical", topics: [], source: "all",
-        // เฉลยที่ Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน ผู้ใช้เลือกเปิดเองได้ (อาจผิด)
-        origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: false, claude_low: false },
-        onlyUnseen: false, onlyWrong: false, count: 10, custom: 15, feedback: "instant"
-      };
-    }
+  function newForm(wrong) {
+    return {
+      subject: "analytical", topics: [], source: "all",
+      // เฉลยที่ Claude คิดเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน ผู้ใช้เลือกเปิดเองได้ (อาจผิด) · สมุดข้อผิดแสดงทุกข้อที่เคยผิด
+      origins: { source: true, source_unmarked: true, claude_high: true, claude_medium: !!wrong, claude_low: !!wrong },
+      onlyUnseen: false, onlyWrong: !!wrong, count: 10, custom: 15, feedback: "instant"
+    };
+  }
+  // หน้าฝึกปกติกับสมุดข้อผิดใช้ฟอร์มแยกกัน (เปิดสมุดข้อผิดแล้วต้องไม่ค้างในหน้าฝึก)
+  function form(wrong) {
+    if (wrong) return App.state.wrongForm || (App.state.wrongForm = newForm(true));
+    if (!App.state.practiceForm) App.state.practiceForm = newForm(false);
     if (App.state.weakTopics) {  // มาจากปุ่ม "ฝึกหัวข้อที่อ่อน" ในหน้าผล
       App.state.practiceForm.subject = App.state.weakTopics.subject;
       App.state.practiceForm.topics = App.state.weakTopics.topics;
       delete App.state.weakTopics;
     }
-    if (App.state.wrongbookPending) {  // มาจากเมนูสมุดข้อผิด
-      var f = App.state.practiceForm;
-      f.onlyWrong = true; f.onlyUnseen = false; f.topics = []; f.source = "all";
-      f.origins = { source: true, source_unmarked: true, claude_high: true, claude_medium: true, claude_low: true };
-      delete App.state.wrongbookPending;
-    }
     return App.state.practiceForm;
   }
 
-  App.views.practiceSetup = function (root) {
-    var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank, f = form();
+  App.views.practiceSetup = function (root) { setup(root, false); };
+  App.views.wrongbook = function (root) { setup(root, true); };
+
+  function setup(root, wrong) {
+    var ui = App.ui, store = App.ctx.store, bank = App.ctx.bank, f = form(wrong);
     var qstats = store.get("qstats");
-    ui.setTitle("ฝึกรายหัวข้อ");
+    ui.setTitle(wrong ? "สมุดข้อผิด" : "ฝึกรายหัวข้อ");
     var rerender = function () { App.router.render(); };
 
-    root.appendChild(el("h1", null, f.onlyWrong ? "สมุดข้อผิด / ฝึกรายหัวข้อ" : "ฝึกรายหัวข้อ"));
-    if (f.onlyWrong) root.appendChild(el("p", { class: "small muted" },
-      "สมุดข้อผิดรวมทุกข้อที่เคยตอบผิด ข้อจะหลุดออกเมื่อตอบถูกติดกัน 2 ครั้ง · ปิดตัวกรอง \"เฉพาะข้อที่เคยผิด\" ด้านล่างเพื่อกลับไปฝึกปกติ"));
+    root.appendChild(el("h1", null, wrong ? "สมุดข้อผิด" : "ฝึกรายหัวข้อ"));
+    if (wrong) root.appendChild(el("p", { class: "small muted" },
+      "สมุดข้อผิดรวมทุกข้อที่เคยตอบผิด ข้อจะหลุดออกเมื่อตอบถูกติดกัน 2 ครั้ง · ฝึกข้ออื่นได้ที่ ", el("a", { href: "#/practice" }, "ฝึกรายหัวข้อ")));
 
     var current = store.get("practice");
     if (current && current.questionIds && current.questionIds.length) {
       root.appendChild(el("div", { class: "notice warn" },
-        "มีชุดฝึกที่ยังทำไม่จบ ถ้าเริ่มชุดใหม่ ชุดเดิมจะถูกยกเลิก ",
+        (current.daily ? "มีแผนประจำวันที่ยังทำไม่จบ" : "มีชุดฝึกที่ยังทำไม่จบ") + " ถ้าเริ่มชุดใหม่ ชุดเดิมจะถูกยกเลิก ",
         el("a", { class: "btn", href: "#/practice/run", style: "margin-left:8px" }, "กลับไปทำต่อ")));
     }
 
     var base = { subject: f.subject, source: f.source, origins: f.origins, onlyUnseen: f.onlyUnseen, onlyWrong: f.onlyWrong };
 
     // วิชา
+    var nOf = {};
+    App.CONFIG.subjects.forEach(function (s) { nOf[s.id] = App.Picker.filterPractice(bank.questions, Object.assign({}, base, { subject: s.id }), qstats).length; });
+    if (wrong && !nOf[f.subject]) {  // วิชานี้ไม่มีข้อผิดเหลือ → เปิดวิชาที่มีข้อผิดมากที่สุดให้เลย
+      var most = App.CONFIG.subjects.slice().sort(function (a, b) { return nOf[b.id] - nOf[a.id]; })[0].id;
+      if (nOf[most]) { f.subject = base.subject = most; f.topics = []; }
+    }
     root.appendChild(el("fieldset", null, el("legend", null, "วิชา"),
       el("div", { class: "choice-chips" }, App.CONFIG.subjects.map(function (s) {
-        var n = App.Picker.filterPractice(bank.questions, Object.assign({}, base, { subject: s.id }), qstats).length;
+        var n = nOf[s.id];
         return chip("radio", "subject", f.subject === s.id, s.name, n, function () {
           f.subject = s.id; f.topics = []; rerender();
-        });
+        }, wrong && !n && f.subject !== s.id);
       }))));
 
     // หัวข้อ
@@ -88,17 +94,19 @@
         f.origins.claude_medium
           ? "⚠ เปิดอยู่: ข้อเหล่านี้ไม่มีเฉลยจากต้นทาง Claude คิดเฉลยเองแต่ไม่แน่ใจ อาจผิดได้ — อ่านคำอธิบายประกอบ และกด \"แจ้งปัญหา\" ถ้าเห็นว่าเฉลยผิด"
           : "ข้อที่ Claude คิดเฉลยเองแบบมั่นใจกลาง/ต่ำ ปิดไว้ก่อน เพราะเฉลยอาจผิด ติ๊กเพื่อเปิดเองได้"),
-      el("label", { class: "check", style: "margin-top:10px" },
+      wrong ? null : el("label", { class: "check", style: "margin-top:10px" },
         el("input", { type: "checkbox", checked: f.onlyUnseen, onchange: function () { f.onlyUnseen = !f.onlyUnseen; if (f.onlyUnseen) f.onlyWrong = false; rerender(); } }),
         el("span", null, "เฉพาะข้อที่ยังไม่เคยทำ")),
-      el("label", { class: "check" },
+      wrong ? null : el("label", { class: "check" },
         el("input", { type: "checkbox", checked: f.onlyWrong, onchange: function () { f.onlyWrong = !f.onlyWrong; if (f.onlyWrong) f.onlyUnseen = false; rerender(); } }),
         el("span", null, "เฉพาะข้อที่เคยผิด (ยังไม่ถูกติดกัน 2 ครั้ง)"))));
 
     // จำนวนข้อ + แบบเฉลย
     var customInput = el("input", {
       type: "number", min: "1", max: "200", value: String(f.custom), "aria-label": "จำนวนข้อที่กำหนดเอง",
-      onchange: function (e) { f.custom = Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 1)); f.count = "custom"; rerender(); }
+      // ไม่วาดหน้าใหม่ตอนพิมพ์ (ไม่งั้นคลิกปุ่มเริ่มครั้งแรกจะไม่ติด เพราะปุ่มถูกแทนที่ระหว่างคลิก)
+      oninput: function (e) { f.custom = Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 1)); showCount(); },
+      onchange: function (e) { e.target.value = String(f.custom); }
     });
     root.appendChild(el("fieldset", null, el("legend", null, "จำนวนข้อและการเฉลย"),
       el("div", { class: "choice-chips" },
@@ -113,21 +121,24 @@
 
     var filters = Object.assign({}, base, { topics: f.topics });
     var pool = App.Picker.filterPractice(bank.questions, filters, qstats);
-    var want = f.count === "custom" ? f.custom : f.count;
-    var n = Math.min(want, pool.length);
+    var want = function () { return f.count === "custom" ? f.custom : f.count; };
+    var short = el("span", { class: "muted" });
+    var go = el("button", { class: "btn primary", type: "button", disabled: pool.length === 0, onclick: function () { start(filters, want(), f); } });
+    function showCount() {
+      var n = Math.min(want(), pool.length);
+      short.textContent = pool.length < want() && pool.length > 0 ? " (ชุดนี้จะมี " + n + " ข้อ)" : "";
+      go.textContent = "เริ่มฝึก " + (n || "") + " ข้อ";
+    }
+    showCount();
     root.appendChild(el("div", { class: "card tight" },
       el("div", { class: "btn-row", style: "margin:0" },
-        el("span", null, "มีข้อตรงเงื่อนไข ", el("strong", null, String(pool.length)), " ข้อ",
-          pool.length < want && pool.length > 0 ? el("span", { class: "muted" }, " (ชุดนี้จะมี " + n + " ข้อ)") : null),
-        el("span", { class: "spacer" }),
-        el("button", {
-          class: "btn primary", type: "button", disabled: pool.length === 0,
-          onclick: function () { start(filters, want); }
-        }, "เริ่มฝึก " + (n || "") + " ข้อ"))));
+        el("span", null, "มีข้อตรงเงื่อนไข ", el("strong", null, String(pool.length)), " ข้อ", short),
+        el("span", { class: "spacer" }), go)));
     if (pool.length === 0) {
-      root.appendChild(el("p", { class: "muted small" }, "ยังไม่มีข้อตรงเงื่อนไขนี้ในคลัง ลองเลือกหัวข้อหรือตัวกรองอื่น"));
+      root.appendChild(el("p", { class: "muted small" }, wrong ? "ไม่มีข้อผิดค้างอยู่ตามเงื่อนไขนี้"
+        : "ยังไม่มีข้อตรงเงื่อนไขนี้ในคลัง ลองเลือกหัวข้อหรือตัวกรองอื่น"));
     }
-  };
+  }
 
   function chip(type, name, checked, label, count, onchange, disabled) {
     return el("label", { class: "chip-input" },
@@ -135,13 +146,16 @@
       el("span", null, label, count !== null && count !== undefined ? el("span", { class: "count" }, "(" + count + ")") : null));
   }
 
-  function start(filters, n) {
-    var store = App.ctx.store;
+  async function start(filters, n, f) {
+    var store = App.ctx.store, cur = store.get("practice");
+    var done = cur ? Object.keys(cur.answers || {}).length : 0;
+    if (done && !await App.ui.ask("เริ่มชุดใหม่?", "มีชุดฝึกที่ทำค้างไว้ (ตอบแล้ว " + done + " ข้อ) ถ้าเริ่มชุดใหม่ คำตอบชุดเดิมจะหายและไม่บันทึกเป็นประวัติ", "เริ่มชุดใหม่")) return;
     var qs = App.Picker.pickPractice(App.ctx.bank.questions, filters, n, store.get("qstats"));
     if (!qs.length) return;
+    store.dropPractice();
     store.set("practice", {
       id: App.util.uid("practice"), mode: "practice", startedAt: Date.now(),
-      feedback: form().feedback, filters: filters, level: store.get("settings").level,
+      feedback: f.feedback, filters: filters, level: store.get("settings").level,
       questionIds: qs.map(function (q) { return q.id; }), answers: {}, revealed: {}, current: 0
     });
     location.hash = "#/practice/run";
@@ -159,15 +173,18 @@
     }
     // ข้ามข้อที่หายไปจากคลังอย่างเงียบ ๆ
     var qs = s.questionIds.map(bank.get).filter(Boolean);
-    if (!qs.length) { store.set("practice", null); location.hash = "#/practice"; return; }
+    if (!qs.length) { store.dropPractice(); location.hash = "#/practice"; return; }
     s.current = Math.max(0, Math.min(s.current || 0, qs.length - 1));
+    s.answers = s.answers || {}; s.revealed = s.revealed || {};
     var instant = s.feedback === "instant";
+    App.state.livePractice = s.id;
+    App.router.onLeave(function () { App.state.livePractice = null; });
 
-    function save() { if (clock) clock.flush(); store.set("practice", s); }
+    function save() { if (clock) clock.flush(); s.savedAt = Date.now(); store.set("practice", s); }
     function go(i) { s.current = Math.max(0, Math.min(qs.length - 1, i)); save(); App.router.render(); window.scrollTo(0, 0); }
 
     var q = qs[s.current];
-    var answered = Object.keys(s.answers).length;
+    var answered = qs.filter(function (x) { return s.answers[x.id] !== undefined; }).length;
     var selected = s.answers[q.id];
     var revealed = instant && !!s.revealed[q.id];
     // จับเวลาคิดรายข้อ (ไม่นับตอนอ่านเฉลย)
@@ -248,19 +265,33 @@
     });
 
     async function finishAsk() {
-      var left = qs.length - Object.keys(s.answers).length;
+      var left = qs.length - answered;
+      if (!answered) {   // ยังไม่ตอบสักข้อ: ไม่มีผลให้บันทึก
+        if (!await ui.ask("ยกเลิกชุดนี้?", "ยังไม่ได้ตอบสักข้อ จึงไม่มีผลให้ดู ชุดนี้จะถูกยกเลิกและไม่บันทึกเป็นประวัติ", "ยกเลิกชุดนี้")) return;
+        if (clock) clock.stop();
+        store.dropPractice();
+        location.hash = s.daily ? "#/" : "#/practice";
+        return;
+      }
       if (left > 0 && !await ui.ask("จบชุดนี้เลยไหม?", "ยังไม่ได้ตอบ " + left + " ข้อ", "จบชุดและดูผล")) return;
-      if (store.findAttempt(s.id)) return;  // กันกดซ้ำ
+      if (store.findAttempt(s.id)) {  // กดซ้ำ หรือชุดนี้ส่งจากอีกเครื่อง/อีกแท็บไปแล้ว
+        if (clock) clock.stop();
+        store.set("practice", null);
+        location.hash = "#/review/" + s.id;
+        return;
+      }
       finish();
     }
 
     function finish() {
       if (clock) clock.stop();
       var now = Date.now();
-      var t = App.Scoring.tally(qs, s.answers);
+      var t = App.Scoring.tally(qs, s.answers), wall = Math.round((now - s.startedAt) / 1000);
+      // เวลาที่ใช้ = เวลาคิดรวมทุกข้อ (เปิดค้างไว้ข้ามวันไม่นับ)
+      var think = Math.round(App.Pace.totalSec(s.times));
       var attempt = {
         id: s.id, mode: "practice", feedback: s.feedback, filters: s.filters,
-        startedAt: s.startedAt, finishedAt: now, durationSec: Math.round((now - s.startedAt) / 1000),
+        startedAt: s.startedAt, finishedAt: now, durationSec: think ? Math.min(think, wall) : wall,
         level: s.level, questionIds: qs.map(function (x) { return x.id; }), answers: s.answers, flagged: [],
         times: App.Pace.pack(qs.map(function (x) { return x.id; }), s.times),
         scores: { correct: t.correct, wrong: t.wrong, unanswered: t.unanswered, total: t.total, bySubject: t.bySubject },
@@ -268,6 +299,7 @@
       };
       if (s.daily) { attempt.daily = s.daily; attempt.dailyGoal = s.dailyGoal; }
       store.addAttempt(attempt);
+      if (!store.findAttempt(attempt.id)) return;  // บันทึกไม่ได้ (App.onSaveFail แจ้งแล้ว) ยังไม่ทิ้งชุดนี้
       store.recordAnswers(qs, s.answers, now);
       store.set("practice", null);
       location.hash = "#/review/" + attempt.id;

@@ -102,6 +102,7 @@ App.views.flashcards = function (root) {
     root.appendChild(el("p", { class: "small muted" }, "คีย์ลัด: Space = ดูคำตอบ · 1 หรือ → = จำได้ · 2 หรือ ← = ยังจำไม่ได้"));
 
     App.router.setKeyHandler(function (e) {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (!s.revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); reveal(); }
       else if (s.revealed && (e.key === "1" || e.key === "ArrowRight")) { e.preventDefault(); rateIt(true); }
       else if (s.revealed && (e.key === "2" || e.key === "ArrowLeft")) { e.preventDefault(); rateIt(false); }

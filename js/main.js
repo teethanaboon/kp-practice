@@ -2,7 +2,7 @@
 window.App = window.App || {};
 
 App.router = (function () {
-  var keyHandler = null, cleanups = [], guard = null;
+  var keyHandler = null, cleanups = [], guard = null, shownHash = null;
   var routes = [
     { re: /^#?\/?$/, view: "home", nav: "home" },
     { re: /^#\/exam\/?$/, view: "examSetup", nav: "exam" },
@@ -23,6 +23,8 @@ App.router = (function () {
   function render() {
     var hash = location.hash || "#/";
     var root = document.getElementById("view");
+    var focus = hash === shownHash ? focusMark(root) : null;
+    shownHash = hash;
     keyHandler = null;
     guard = null;
     menu(false);
@@ -44,6 +46,24 @@ App.router = (function () {
       root.appendChild(App.util.el("div", { class: "notice bad" }, "เกิดข้อผิดพลาดในการแสดงหน้า: " + e.message));
       if (window.console) console.error(e);
     }
+    if (focus) focusBack(root, focus);
+  }
+
+  /* วาดหน้าเดิมใหม่แล้วโฟกัสของคนที่ใช้คีย์บอร์ดต้องอยู่ที่ปุ่มเดิม (คลิกด้วยเมาส์ไม่ต้อง) */
+  var CTRLS = "a[href],button,input,select,textarea";
+  function ctrlLabel(n) {
+    var box = n.tagName === "INPUT" && n.closest("label");
+    return n.tagName + "|" + (n.getAttribute("aria-label") || (box || n).textContent).replace(/\(\d+\)/g, "").trim();
+  }
+  function focusMark(root) {
+    var a = document.activeElement;
+    try { if (!a || a === root || !root.contains(a) || !a.matches(":focus-visible")) return null; } catch (e) { return null; }
+    var same = Array.prototype.filter.call(root.querySelectorAll(CTRLS), function (n) { return ctrlLabel(n) === ctrlLabel(a); });
+    return { label: ctrlLabel(a), i: same.indexOf(a) };
+  }
+  function focusBack(root, m) {
+    var same = Array.prototype.filter.call(root.querySelectorAll(CTRLS), function (n) { return ctrlLabel(n) === m.label; });
+    if (same[m.i] && !document.querySelector(".modal")) same[m.i].focus({ preventScroll: true });
   }
 
   function setKeyHandler(fn) { keyHandler = fn; }
@@ -86,7 +106,9 @@ App.router = (function () {
   document.addEventListener("keydown", function (e) {
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    if (document.querySelector(".modal")) return;  // มีกล่องโต้ตอบเปิดอยู่ ไม่ส่งคีย์ลัดไปที่หน้า
+    if (document.querySelector(".modal, .lightbox")) return;  // มีกล่องโต้ตอบ/รูปขยายเปิดอยู่ ไม่ส่งคีย์ลัดไปที่หน้า
+    if (e.repeat && !/^Arrow/.test(e.key)) return;  // กดปุ่มค้างไว้ ต้องไม่ไปตอบข้อถัดไปเอง
+    if ((e.key === "Enter" || e.key === " ") && t && t.closest && t.closest("a[href],button")) return;  // โฟกัสอยู่ที่ปุ่ม ให้ปุ่มนั้นทำงาน
     if (keyHandler) keyHandler(e);
   });
 
@@ -96,6 +118,18 @@ App.router = (function () {
 App.applySettings = function (s) {
   document.documentElement.setAttribute("data-font", s.fontSize || "normal");
   document.documentElement.setAttribute("data-theme", s.theme === "dark" ? "dark" : "light");
+};
+
+// บันทึกลงเครื่องไม่ได้ (พื้นที่เต็ม ฯลฯ): เตือนค้างไว้บนสุดจนกว่าจะปิด
+App.onSaveFail = function () {
+  if (document.getElementById("save-fail")) return;
+  var el = App.util.el, view = document.getElementById("view");
+  if (!view) return;
+  var box = el("div", { class: "notice bad save-fail", id: "save-fail", role: "alert" },
+    el("strong", null, "บันทึกข้อมูลลงเครื่องไม่สำเร็จ "), "พื้นที่เก็บข้อมูลของเบราว์เซอร์อาจเต็ม คำตอบล่าสุดอาจหายเมื่อปิดหน้า ให้ส่งออกข้อมูลเก็บไว้ แล้วลบประวัติเก่าบางส่วน ",
+    el("a", { href: "#/data" }, "ไปหน้าส่งออก"), " ",
+    el("button", { class: "btn small", type: "button", onclick: function () { box.remove(); } }, "ปิด"));
+  view.parentNode.insertBefore(box, view);
 };
 
 App.start = function () {

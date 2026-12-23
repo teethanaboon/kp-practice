@@ -1,11 +1,12 @@
 /* ประวัติคะแนน (SPEC 3.8) #/history และตั้งค่า (SPEC 3.9) #/settings */
 (function () {
   var el = App.util.el;
-  var COLORS = { analytical: "#1f3f74", english: "#17703f", good_civil_servant: "#b26a00" };
+  // สีอยู่ใน style.css (มีชุดสำหรับธีมมืด)
+  var COLORS = { analytical: "var(--c-analytical)", english: "var(--c-english)", good_civil_servant: "var(--c-good)" };
 
   function svg(tag, attrs) {
     var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    Object.keys(attrs || {}).forEach(function (k) { if (k === "fill" || k === "stroke") n.style[k] = attrs[k]; else n.setAttribute(k, attrs[k]); });
     for (var i = 2; i < arguments.length; i++) if (arguments[i]) n.appendChild(arguments[i]);
     return n;
   }
@@ -24,23 +25,24 @@
   }
 
   function chart(rows, level) {
-    var W = 640, H = 240, L = 40, R = 12, T = 14, B = 30;
+    var W = window.innerWidth < 600 ? 360 : 640, H = 240, L = 40,   // จอเล็กใช้กรอบแคบ ตัวหนังสือในกราฟจะได้ไม่จิ๋ว
+       R = 12, T = 14, B = 30;
     var pw = W - L - R, ph = H - T - B;
     var x = function (i) { return L + (rows.length === 1 ? pw / 2 : pw * i / (rows.length - 1)); };
     var y = function (p) { return T + ph * (1 - p / 100); };
     var g = svg("svg", { viewBox: "0 0 " + W + " " + H, class: "chart", role: "img", "aria-label": "กราฟคะแนนรายวิชาเป็นร้อยละ" });
     [0, 25, 50, 75, 100].forEach(function (p) {
-      g.appendChild(svg("line", { x1: L, x2: W - R, y1: y(p), y2: y(p), stroke: "#ddd8cc", "stroke-width": 1 }));
-      var t = svg("text", { x: L - 6, y: y(p) + 4, "text-anchor": "end", "font-size": 11, fill: "#6b7385" });
+      g.appendChild(svg("line", { x1: L, x2: W - R, y1: y(p), y2: y(p), stroke: "var(--line)", "stroke-width": 1 }));
+      var t = svg("text", { x: L - 6, y: y(p) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--muted)" });
       t.textContent = p + "%"; g.appendChild(t);
     });
     // เส้นเกณฑ์ผ่าน (ตามวุฒิปัจจุบัน)
-    var pcts = {};
+    var pcts = {}, labels = [];   // ป้ายเกณฑ์วาดทีหลัง ให้อยู่บนเส้นคะแนน
     App.CONFIG.subjects.forEach(function (s) { pcts[s.passPct[level]] = (pcts[s.passPct[level]] || []).concat([s.short]); });
     Object.keys(pcts).forEach(function (p) {
-      g.appendChild(svg("line", { x1: L, x2: W - R, y1: y(+p), y2: y(+p), stroke: "#b3261e", "stroke-width": 1, "stroke-dasharray": "5 4", opacity: .7 }));
-      var t = svg("text", { x: W - R - 2, y: y(+p) - 4, "text-anchor": "end", "font-size": 10, fill: "#b3261e" });
-      t.textContent = "เกณฑ์ " + p + "% (" + pcts[p].join(", ") + ")"; g.appendChild(t);
+      g.appendChild(svg("line", { x1: L, x2: W - R, y1: y(+p), y2: y(+p), stroke: "var(--bad)", "stroke-width": 1, "stroke-dasharray": "5 4", opacity: .7 }));
+      var t = svg("text", { x: W - R - 2, y: y(+p) - 4, "text-anchor": "end", "font-size": 10, class: "halo", fill: "var(--bad)" });
+      t.textContent = "เกณฑ์ " + p + "% (" + pcts[p].join(", ") + ")"; labels.push(t);
     });
     App.CONFIG.subjects.forEach(function (s) {
       var pts = rows.map(function (r, i) { return r[s.id] === null ? null : [x(i), y(r[s.id]), r[s.id], r.at]; }).filter(Boolean);
@@ -51,9 +53,11 @@
         c.appendChild(tt); g.appendChild(c);
       });
     });
+    labels.forEach(function (n) { g.appendChild(n); });
     rows.forEach(function (r, i) {
-      if (rows.length > 12 && i % Math.ceil(rows.length / 12)) return;
-      var t = svg("text", { x: x(i), y: H - 10, "text-anchor": "middle", "font-size": 10, fill: "#6b7385" });
+      var most = W < 600 ? 7 : 12;
+      if (rows.length > most && i % Math.ceil(rows.length / most)) return;
+      var t = svg("text", { x: x(i), y: H - 10, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" });
       t.textContent = "#" + (i + 1); g.appendChild(t);
     });
     return g;
@@ -191,7 +195,7 @@
     var s = store.get("settings");
     App.ui.setTitle("ตั้งค่า");
     root.appendChild(el("h1", null, "ตั้งค่า"));
-    function setv(fn) { store.update("settings", function (x) { fn(x); return x; }); App.applySettings(store.get("settings")); App.router.render(); }
+    function setv(fn) { store.update("settings", function (x) { fn(x); x.prefsAt = Date.now(); return x; }); App.applySettings(store.get("settings")); App.router.render(); }
     function radios(name, cur, opts, fn) {
       return el("div", { class: "choice-chips" }, opts.map(function (o) {
         return el("label", { class: "chip-input" },

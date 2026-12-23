@@ -19,7 +19,9 @@ App.views.review = function (root, attemptId) {
   var titles = { practice: "ผลการฝึก", mock: "ผลสอบเสมือนจริง", round: "ผลข้อสอบจริงรายรอบ" };
   root.appendChild(el("h1", null, a.daily ? "ผลแผนวันนี้" : titles[a.mode] || "ผลการทำข้อสอบ"));
   root.appendChild(el("p", { class: "muted small" }, App.util.thaiDateTime(a.finishedAt) +
-    " · ใช้เวลา " + App.util.formatDuration(a.durationSec) +
+    (a.mode === "practice" && Array.isArray(a.times) && a.times.some(Boolean)   // ฝึก: เวลาคิดรวม ไม่นับช่วงที่เปิดค้างไว้
+      ? " · เวลาคิดรวม " + App.util.formatDuration(a.times.reduce(function (n, x) { return n + (x || 0); }, 0))
+      : " · ใช้เวลา " + App.util.formatDuration(a.durationSec)) +
     (a.timeLimitMin ? " จาก " + App.util.formatDuration(a.timeLimitMin * 60) : "") +
     (a.pauseCount ? " · พักสอบ " + a.pauseCount + " ครั้ง รวม " + App.util.formatDuration(a.pausedSec) + " (ไม่นับเวลา)" : "") +
     (a.mode === "round" && a.setId && bank.set(a.setId) ? " · " + bank.set(a.setId).title : "")));

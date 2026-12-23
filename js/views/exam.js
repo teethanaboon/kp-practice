@@ -164,7 +164,9 @@
     }
 
     s.answers = s.answers || {}; s.flagged = s.flagged || {}; s.warned = s.warned || {};
-    var qs = s.questionIds.map(bank.get).filter(Boolean);  // ข้อที่หายจากคลังข้ามเงียบ ๆ
+    var qs = s.questionIds.map(bank.get).filter(Boolean);
+    // ข้อที่ถูกตัดจากคลังระหว่างพักสอบ: เอาออกจากชุดด้วย ให้จำนวนข้อบนจอตรงกับที่ทำได้จริง
+    if (qs.length && qs.length < s.questionIds.length) s.questionIds = qs.map(function (x) { return x.id; });
     if (!qs.length) { store.dropProgress(); location.hash = "#/exam"; return; }
     s.current = Math.max(0, Math.min(s.current || 0, qs.length - 1));
 
@@ -363,6 +365,13 @@
       var attempt = App.Exam.buildAttempt(s, qs, now, settings.level, App.CONFIG, timeUp);
       if (store.findAttempt(attempt.id)) attempt.id = App.util.uid(s.mode);  // ชุดเดียวกันถูกส่งจากอีกเครื่องไปแล้ว
       store.addAttempt(attempt);
+      if (!store.findAttempt(attempt.id)) {  // พื้นที่เต็ม: ไม่ทิ้งคำตอบ เก็บเป็นพักสอบไว้ก่อน
+        App.Exam.pause(s, now);
+        store.set("inProgress", s);
+        ui.modal({ title: "บันทึกผลสอบไม่สำเร็จ", body: "พื้นที่เก็บข้อมูลของเบราว์เซอร์อาจเต็ม คำตอบยังอยู่ในสถานะพักสอบ ให้ส่งออกข้อมูลและลบประวัติเก่าบางส่วน แล้วกดทำต่อเพื่อส่งอีกครั้ง" });
+        location.hash = "#/data";
+        return;
+      }
       store.recordAnswers(qs, s.answers, now);
       store.set("inProgress", null);
       App.state.scratch = "";
@@ -431,11 +440,5 @@
         }))))));
     });
     if (!sets.length) root.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อสอบจริงในคลัง"));
-  };
-
-  /* ---------- สมุดข้อผิด: เปิดหน้าฝึกโดยตั้งตัวกรอง "เฉพาะข้อที่เคยผิด" ---------- */
-  App.views.wrongbook = function () {
-    App.state.wrongbookPending = true;  // practice.js อ่านค่านี้แล้วตั้งตัวกรอง
-    location.replace("#/practice");
   };
 })();
