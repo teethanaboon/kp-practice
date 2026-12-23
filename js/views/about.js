@@ -44,22 +44,22 @@ App.views.about = function (root) {
     el("p", { class: "small muted" }, "แต่ละข้อแสดงชื่อแหล่ง ชุด ไฟล์ และหน้าที่มาไว้ใน \"ที่มาของข้อนี้\" ใต้เฉลย")));
 
   // คลังข้อสอบ (ย้ายมาจากหน้าแรก) บอกให้ชัดว่าแต่ละจำนวนนับอะไร
-  var c = bank.counts(), n = App.ui.bankCounts(), fmt = App.ui.fmtInt, dup = bank.questions.filter(function (q) { return q.duplicate_of; }).length;
+  var c = bank.counts(), n = App.ui.bankCounts(), fmt = App.ui.fmtInt;
   function stat(v, label) { return el("div", { class: "stat" }, el("div", { class: "num" }, fmt(v)), el("div", { class: "lbl" }, label)); }
   root.appendChild(el("h2", null, "คลังข้อสอบตอนนี้"));
   root.appendChild(el("div", { class: "card", id: "bank-now" },
-    el("div", { class: "grid cols-4 stats" }, stat(n.answerable, "ข้อที่ฝึกและสอบได้ (มีตัวเลือก+เฉลย)"), stat(n.cards, "บัตรคำถาม (ไม่มีตัวเลือก)"),
+    el("div", { class: "grid cols-4 stats" }, stat(n.answerable, "ข้อที่ฝึกและสอบได้ (ไม่นับข้อซ้ำ)"), stat(n.cards, "บัตรคำถาม (ไม่มีตัวเลือก)"),
       stat((c.byOrigin.source || 0) + (c.byOrigin.source_unmarked || 0), "เฉลยจากต้นทาง"), stat(c.byOrigin.claude || 0, "เฉลย Claude คิดเอง")),
     el("div", { class: "table-wrap", style: "margin-top:12px" }, el("table", null,
       el("thead", null, el("tr", null, el("th", null, "วิชา"), el("th", { class: "num" }, "ฝึกและสอบได้"), el("th", { class: "num" }, "ชุดสอบใช้"))),
       el("tbody", null, App.CONFIG.subjects.map(function (s) {
         return el("tr", null, el("td", null, s.name),
-          el("td", { class: "num" }, fmt(bank.questions.filter(function (q) { return q.subject === s.id && q.format === "mcq" && q.answer !== null; }).length)),
+          el("td", { class: "num" }, fmt(App.Picker.filterPractice(bank.questions, { subject: s.id }, {}).length)),
           el("td", { class: "num" }, s.questions));
       })))),
-    el("p", { class: "small muted" }, "รวมทั้งคลัง " + fmt(c.total) + " ข้อ = ฝึกและสอบได้ " + fmt(n.answerable) + " + บัตรคำถาม " + fmt(n.cards) +
-      (c.total - n.answerable - n.cards > 0 ? " + บัตรที่ซ้ำกับข้ออื่น " + fmt(c.total - n.answerable - n.cards) : "") +
-      (dup ? " · ในนี้มีข้อที่ซ้ำกันข้ามเล่ม " + fmt(dup) + " ข้อ ตอนฝึกและสอบนับเป็นข้อเดียว" : ""))));
+    el("p", { class: "small muted" }, "รวมทั้งคลัง " + fmt(c.total) + " ข้อ = ฝึกและสอบได้ " + fmt(n.answerable) + " + ข้อที่ซ้ำกันข้ามเล่ม " + fmt(n.dup) + " + บัตรคำถาม " + fmt(n.cards) +
+      (c.total - n.answerable - n.dup - n.cards > 0 ? " + บัตรที่ซ้ำกับข้ออื่น " + fmt(c.total - n.answerable - n.dup - n.cards) : "") +
+      " · หน้าฝึกแสดงน้อยกว่านี้ เพราะซ่อนข้อที่ Claude คิดเฉลยเองแบบมั่นใจกลาง/ต่ำไว้ก่อน (เปิดได้ที่ตัวกรอง) และสอบเสมือนจริงใช้เฉพาะข้อที่มี 4 ตัวเลือกขึ้นไป")));
 
   root.appendChild(el("h2", null, "รายชื่อชุดข้อสอบ"));
   root.appendChild(el("div", { class: "card" },

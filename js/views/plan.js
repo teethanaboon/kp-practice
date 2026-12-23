@@ -47,14 +47,17 @@
       streak ? el("span", { class: "badge ok" }, "🔥 ทำครบ " + streak + " วันติดกัน") : null));
 
     // 7 วันล่าสุด
-    var names = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"], dots = [];
+    var names = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"], dots = [], act = P.activity(attempts, cur);
     for (var i = 6; i >= 0; i--) {
       var ts = P.dayStart(now, -i), k = P.dayKey(ts), d = days[k];
-      var cls = P.isDone(d) ? "done" : (d && d.answered) || (i === 0 && pg.done) ? "part" : "";
-      dots.push(el("span", { class: "plan-day " + cls + (i === 0 ? " today" : ""), title: App.util.thaiDate(ts) + (d ? " · ตอบ " + d.answered + " ข้อ" : " · ไม่ได้ทำ") },
+      var cls = P.isDone(d) ? "done" : act[k] ? "part" : "", txt = App.util.thaiDate(ts) + " · " + P.dayText(d, act[k] || 0);
+      dots.push(el("span", { class: "plan-day " + cls + (i === 0 ? " today" : ""), role: "img", title: txt, "aria-label": txt },
         el("i", null, cls === "done" ? "✓" : ""), names[new Date(ts).getDay()]));
     }
     card.appendChild(el("div", { class: "plan-days", "aria-label": "7 วันล่าสุด" }, dots));
+
+    // ทำโหมดอื่นด้วย: บอกยอดรวมของวันนี้ ไม่ให้ดูเหมือนนับแค่แผน
+    if ((act[today] || 0) > pg.done) card.appendChild(el("p", { class: "small muted" }, "วันนี้ตอบแล้ว " + act[today] + " ข้อรวมทุกโหมด (ในแผน " + pg.done + " ข้อ)"));
 
     if (done) {
       card.appendChild(el("p", null, el("strong", { class: "ok-text" }, "✓ ทำครบแล้ววันนี้ "),

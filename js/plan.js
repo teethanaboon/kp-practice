@@ -125,6 +125,22 @@ App.Plan = (function () {
     });
     return out;
   }
+  // จำนวนข้อที่ตอบต่อวันจากทุกโหมด (สอบ รายรอบ ฝึก แผนวันนี้) รวมชุดของแผนที่ยังทำไม่จบ: {วัน: จำนวนข้อ}
+  function activity(attempts, cur) {
+    var out = {};
+    (attempts || []).forEach(function (a) {
+      var s = a.scores || {}, k = a.daily || dayKey(a.finishedAt), n = (s.correct || 0) + (s.wrong || 0);
+      if (n) out[k] = (out[k] || 0) + n;
+    });
+    var open = cur && cur.daily ? Object.keys(cur.answers || {}).length : 0;
+    if (open) out[cur.daily] = (out[cur.daily] || 0) + open;
+    return out;
+  }
+  // ข้อความของแต่ละวันในแถบ 7 วัน
+  function dayText(day, n) {
+    if (isDone(day)) return "ตอบ " + n + " ข้อ (ครบแผน)";
+    return n ? "ตอบ " + n + " ข้อ (ยังไม่ครบแผน)" : "ไม่ได้ทำ";
+  }
   function isDone(day) { return !!day && day.goal > 0 && day.answered >= day.goal; }
   // จำนวนวันติดกันที่ทำครบ (วันนี้ยังไม่ครบไม่ตัดสาย นับถึงเมื่อวาน)
   function streak(days, now) {
@@ -154,7 +170,7 @@ App.Plan = (function () {
   }
 
   return {
-    progress: progress,
+    progress: progress, activity: activity, dayText: dayText,
     firstOpen: firstOpen,
     INTERVALS: INTERVALS, SIZES: SIZES, dayStart: dayStart, dayKey: dayKey, srs: srs, schedule: schedule, dueList: dueList,
     bucketWeights: bucketWeights, allocate: allocate, build: build, byDay: byDay, isDone: isDone, streak: streak

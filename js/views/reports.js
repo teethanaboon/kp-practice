@@ -16,7 +16,7 @@ App.views.reports = function (root) {
     el("ul", { class: "small" },
       el("li", null, "แอปแก้ให้อัตโนมัติทันที: แจ้ง \"เฉลยน่าจะผิด\" พร้อมเลือกเฉลยที่ถูก → เปลี่ยนเฉลย, แจ้ง \"พิมพ์ผิด\" พร้อมแก้ข้อความ → ใช้ข้อความใหม่, ปัญหาอื่น → ซ่อนข้อนั้นไว้ก่อน"),
       el("li", null, "กด \"ลบ\" ที่รายการ = ยกเลิกการแก้ของรายการนั้น"),
-      online ? el("li", null, "เวอร์ชันออนไลน์: ส่งเข้าระบบให้ Claude ตรวจแก้ถาวรในคลังอัตโนมัติ (ไม่ต้องส่งออกไฟล์)")
+      online ? el("li", null, "เวอร์ชันออนไลน์: ส่งเข้าระบบให้ผู้ดูแลตรวจและแก้ในคลัง (ไม่ต้องส่งออกไฟล์)")
         : el("li", null, "แอปออฟไลน์: กด \"ส่งออก reports.json\" แล้วให้ Claude Code ใช้คำสั่ง /fix-reports แก้ถาวรในคลัง")),
     el("div", { class: "btn-row" },
       el("button", { class: "btn primary", type: "button", disabled: !reports.length && !verIds.length, onclick: doExport },

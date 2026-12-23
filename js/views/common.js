@@ -500,14 +500,13 @@ App.ui = (function () {
   // ย่อโจทย์เป็นบรรทัดเดียว
   function snippet(s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); n = n || 110; return s.length > n ? s.slice(0, n) + "…" : s; }
 
-  /* ฐานเดียวกันทุกหน้า: ข้อที่ทำได้ = มีตัวเลือกและเฉลย · seen = เคยตอบแล้ว · gone = เคยตอบแต่ถูกตัดจากคลังแล้ว */
+  /* ฐานเดียวกันทุกหน้า: ข้อที่ทำได้ = มีตัวเลือกและเฉลย ไม่นับข้อซ้ำ (dup) · seen = เคยตอบแล้ว · gone = เคยตอบแต่ถูกตัดจากคลังแล้ว */
   function bankCounts() {
     var qstats = App.ctx.store.get("qstats"), qs = App.ctx.bank.questions, c = { total: qs.length, answerable: 0, seen: 0, cards: 0, gone: 0 };
-    qs.forEach(function (q) {
-      if (q.format !== "mcq" || q.answer === null || q.answer === undefined) return;
-      c.answerable++;
-      if (qstats[q.id] && qstats[q.id].seen) c.seen++;
-    });
+    // นับไม่ซ้ำ: ข้อเดียวกันที่อยู่หลายเล่มนับเป็นข้อเดียว เหมือนตอนฝึกและสอบ
+    var agg = App.Scoring.topicTotals(qs, qstats);
+    Object.keys(agg).forEach(function (k) { c.answerable += agg[k].total; c.seen += agg[k].seen; });
+    c.dup = qs.filter(function (q) { return q.format === "mcq" && q.answer !== null && q.answer !== undefined; }).length - c.answerable;
     c.cards = App.Flash.cards(qs).length;
     c.gone = Object.keys(qstats).filter(function (id) { return qstats[id].seen && !App.ctx.bank.get(id); }).length;
     return c;

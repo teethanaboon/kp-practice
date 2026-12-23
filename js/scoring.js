@@ -65,13 +65,14 @@ App.Scoring = (function () {
 
   /* ความแม่นยำสะสมรายหัวข้อจาก qstats: {"วิชา/หัวข้อ": {correct, attempts, seen, total}} เฉพาะข้อที่มีตัวเลือกและเฉลย */
   function topicTotals(questions, qstats) {
-    var agg = {};
+    // ข้อซ้ำข้ามเล่มนับ total/seen เป็นข้อเดียว แต่ครั้งที่ตอบถูก/ผิดนับครบทุกครั้ง
+    var agg = {}, root = App.Picker.rootFinder(questions), had = {}, did = {};
     questions.forEach(function (q) {
       if (q.format !== "mcq" || q.answer === null || q.answer === undefined) return;
-      var k = q.subject + "/" + q.topic, a = agg[k] || (agg[k] = { correct: 0, attempts: 0, seen: 0, total: 0 });
-      a.total++;
+      var k = q.subject + "/" + q.topic, a = agg[k] || (agg[k] = { correct: 0, attempts: 0, seen: 0, total: 0 }), r = root(q);
+      if (!had[r]) { had[r] = k; a.total++; }
       var st = (qstats || {})[q.id];
-      if (st && st.seen) { a.seen++; a.correct += st.correct || 0; a.attempts += (st.correct || 0) + (st.wrong || 0); }
+      if (st && st.seen) { if (!did[r]) { did[r] = true; agg[had[r]].seen++; } a.correct += st.correct || 0; a.attempts += (st.correct || 0) + (st.wrong || 0); }
     });
     return agg;
   }

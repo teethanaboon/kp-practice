@@ -361,7 +361,7 @@
           { text: "ส่งคำตอบ", primary: true, value: "submit" },
           firstBlank >= 0 ? { text: "ไปข้อที่ยังไม่ตอบ (ข้อ " + (firstBlank + 1) + ")", value: "blank" } : null,
           firstFlag >= 0 ? { text: "ไปข้อที่ทำเครื่องหมาย (ข้อ " + (firstFlag + 1) + ")", value: "flag" } : null,
-          { text: "กลับไปทำต่อ", value: "cancel" }
+          { text: "กลับไปทำต่อ", value: "cancel", focus: true }   // กด Enter พลาดต้องไม่ส่งคำตอบ
         ]
       }).then(function (v) {
         if (v === "submit") finish(false);
