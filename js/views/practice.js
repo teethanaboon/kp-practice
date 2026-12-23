@@ -177,7 +177,7 @@
       var full = el("details", { class: "fold" }, el("summary", null, "ดูข้อเต็มและคำอธิบาย"));
       full.addEventListener("toggle", function () {
         if (!full.open || full.childNodes.length > 1) return;
-        full.appendChild(el("div", null, ui.questionBody(q), ui.choiceList(q, { selected: p && p.n, reveal: true }), ui.answerDetails(q)));
+        full.appendChild(el("div", null, ui.questionBody(q), ui.choiceList(q, { selected: p && p.n, reveal: true }), ui.answerDetails(q, { correct: !!p && p.n === q.answer })));
       });
       root.appendChild(el("div", { class: "card tight wrong-item" },
         el("div", { class: "small muted" }, ui.subjectName(q.subject, true) + " · " + ui.topicName(q.subject, q.topic) + (p ? " · " + App.util.thaiDate(p.at) : "")),
@@ -291,7 +291,7 @@
       var ok = selected === q.answer;
       card.appendChild(el("div", { class: "feedback" },
         el("div", { class: "verdict " + (ok ? "ok" : "bad") }, ok ? "✓ ถูกต้อง" : "✗ ยังไม่ถูก — เฉลยคือข้อ " + q.answer),
-        ui.answerDetails(q)));
+        ui.answerDetails(q, { correct: ok })));
     } else card.appendChild(ui.reportButton(q));
     root.appendChild(card);
 

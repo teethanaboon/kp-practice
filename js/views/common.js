@@ -234,13 +234,10 @@ App.ui = (function () {
   }
 
   function isVerified(q) { return !!q.verified || !!(App.ctx.store.get("verifiedOverrides") || {})[q.id]; }
-  // ปุ่มยืนยันเฉลย: เว็บเห็นเฉพาะผู้ดูแล ส่วนแอปไฟล์ในเครื่องไม่มีระบบบัญชี ถือว่าเจ้าของเครื่องเป็นผู้ดูแล
-  function canVerify() { return !(App.Online && App.Online.active) || !!App.Online.isAdmin; }
-
   /* ป้ายเตือนเล็กที่เห็นเสมอ: ข้อที่ Claude คิดเฉลยเองและยังไม่ยืนยัน กับเฉลยที่น่าสงสัย (ที่มาอื่น ๆ อยู่ใน "ที่มาของข้อนี้") */
   function claudeBadge(q) {
-    if (q.answer_origin !== "claude" || isVerified(q)) return null;
-    return el("span", { class: "badge warn" }, "Claude คิดเฉลยเอง · มั่นใจ" + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + " · ยังไม่ยืนยัน");
+    if (q.answer_origin !== "claude" || q.verified) return null;
+    return el("span", { class: "badge warn unverified", style: isVerified(q) ? "display:none" : null }, "Claude คิดเฉลยเอง · มั่นใจ" + (App.CONFIDENCE_LABELS[q.answer_confidence] || "-") + " · ยังไม่ยืนยัน");
   }
   function mainBadges(q) {
     var out = [claudeBadge(q)];
@@ -263,7 +260,7 @@ App.ui = (function () {
       credit(q));
   }
 
-  /* เฉลย + คำอธิบาย เป็นหลัก แล้วตามด้วยแถวเครื่องมือเล็ก ๆ (ที่มาของข้อนี้ / ยืนยัน / รายงานปัญหา) ใช้ทุกหน้าที่มีเฉลย
+  /* เฉลย + คำอธิบาย เป็นหลัก แล้วตามด้วยแถวเครื่องมือเล็ก ๆ (ที่มาของข้อนี้ / ยืนยันเฉลย / รายงานปัญหา) ใช้ทุกหน้าที่มีเฉลย
      opts.noBadge = หน้านั้นแสดงป้าย Claude ไว้ที่อื่นแล้ว · opts.noReport = หน้านั้นวางปุ่มรายงานไว้ที่อื่นแล้ว */
   function answerDetails(q, opts) {
     var parts = [opts && opts.noBadge ? null : mainBadges(q)];
@@ -277,7 +274,7 @@ App.ui = (function () {
       parts.push(el("div", { class: "notice bad" }, el("strong", null, "หมายเหตุ: "), q.note));
     }
     parts.push(originTools(q));
-    if (!(opts && opts.noReport)) parts.push(reportButton(q, { reveal: true }));
+    if (!(opts && opts.noReport)) parts.push(reportButton(q, { reveal: true, correct: !!(opts && opts.correct) }));
     return el("div", { class: "feedback" }, parts);
   }
 
@@ -295,7 +292,7 @@ App.ui = (function () {
     return x ? x[1] : t;
   }
 
-  /* ปุ่ม "รายงานปัญหาข้อนี้" + ฟอร์มเลือกเหตุผล ใช้ทุกหน้าที่มีโจทย์ — จัดการ DOM ของตัวเอง ไม่ re-render ทั้งหน้า
+  /* ปุ่ม "ยืนยันเฉลย" (ผู้ใช้ทุกคนกดได้ เฉพาะข้อที่ตอบถูก = opts.correct และยังไม่ได้รายงานปัญหา เก็บแยกตามบัญชี) + ปุ่ม "รายงานปัญหาข้อนี้" + ฟอร์มเลือกเหตุผล ใช้ทุกหน้าที่มีโจทย์ — จัดการ DOM ของตัวเอง ไม่ re-render ทั้งหน้า
      opts.reveal = หน้านั้นเปิดเฉลยแล้ว จึงให้บอกเฉลยที่ถูก/แก้ข้อความได้ (ก่อนตอบห้ามแสดงอะไรที่บอกใบ้เฉลย) */
   function reportButton(q, opts) {
     var store = App.ctx.store, reveal = !!(opts && opts.reveal);
@@ -308,12 +305,27 @@ App.ui = (function () {
       wrap.textContent = "";
       var reps = (store.get("reports") || []).filter(function (r) { return r.qid === q.id; });
       var last = reps[reps.length - 1];
+      var canVerify = !!(opts && opts.correct) && !q.verified && !q.user_fixed && !reps.length;
+      var ver = canVerify && isVerified(q);
+      if (canVerify) wrap.appendChild(el("div", { class: "small muted" },
+        ver ? "คุณยืนยันเฉลยข้อนี้แล้ว ขอบคุณที่ช่วยตรวจ" : "หากข้อนี้เฉลยถูกแล้ว ให้กดยืนยันเฉลยด้วย"));
       wrap.appendChild(el("div", { class: "btn-row tight" },
-        el("button", { class: "btn small", type: "button", "aria-expanded": open ? "true" : "false",
-          onclick: function () { open = !open; msg = ""; draw(); (wrap.querySelector(open ? "input" : "button")).focus({ preventScroll: true }); } }, "⚠ รายงานปัญหาข้อนี้"),
+        canVerify ? el("button", { class: "btn small verify-btn" + (ver ? " on" : ""), type: "button", "aria-pressed": ver ? "true" : "false",
+          onclick: toggleVerify }, ver ? "✓ ยืนยันแล้ว (กดเพื่อยกเลิก)" : "✓ ยืนยันเฉลย") : null,
+        el("button", { class: "btn small report-btn", type: "button", "aria-expanded": open ? "true" : "false",
+          onclick: function () { open = !open; msg = ""; draw(); (wrap.querySelector(open ? "input" : ".report-btn")).focus({ preventScroll: true }); } }, "⚠ รายงานปัญหาข้อนี้"),
         msg ? el("span", { class: "small ok-text", role: "status" }, msg)
           : last ? el("span", { class: "small muted" }, "รายงานแล้ว: " + reportTypeName(last.type), reveal ? [" · ", el("a", { href: "#/reports" }, "ดูทั้งหมด")] : null) : null));
       if (open) wrap.appendChild(form());
+    }
+
+    function toggleVerify() {
+      var on = !isVerified(q), card = wrap.closest(".card");
+      store.setVerified(q.id, on);
+      msg = "";
+      draw();
+      wrap.querySelector(".verify-btn").focus({ preventScroll: true });
+      if (card) card.querySelectorAll(".unverified").forEach(function (b) { b.style.display = on ? "none" : ""; });
     }
 
     function form() {
@@ -373,45 +385,24 @@ App.ui = (function () {
         open = false;
         msg = sent ? "✓ ส่งรายงานแล้ว ขอบคุณที่ช่วยแจ้ง" : online ? "บันทึกแล้ว จะส่งให้เองเมื่อต่อเน็ตได้" : "✓ บันทึกรายงานแล้ว";
         if (!wrap.isConnected) return;
-        if (App.Fixes.hides(r)) { draw(); wrap.querySelector("button").focus({ preventScroll: true }); }
+        if (App.Fixes.hides(r)) { draw(); wrap.querySelector(".report-btn").focus({ preventScroll: true }); }
         else App.router.render(); // แก้เฉลย/ข้อความแล้ว แสดงของใหม่ทันที
       }
     }
     function shorten(s) { s = String(s || ""); return s.length > 40 ? s.slice(0, 40) + "…" : s; }
   }
 
-  /* แถวเครื่องมือใต้คำอธิบาย: ที่มาของข้อนี้ / ยืนยันเฉลย (SPEC 3.5) */
+  /* ใต้คำอธิบาย: "ที่มาของข้อนี้" พับไว้ */
   function originTools(q) {
-    var store = App.ctx.store;
-    var wrap = el("div", { class: "report-tools" });
-    var originOpen = false, savedMsg = "";
-    draw();
+    var wrap = el("div", { class: "report-tools" }), open = false;
+    var btn = el("button", { class: "link-btn", type: "button", "aria-expanded": "false", onclick: function () {
+      open = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.textContent = (open ? "▾ " : "▸ ") + "ที่มาของข้อนี้";
+      if (open) wrap.appendChild(originDetails(q)); else wrap.removeChild(wrap.lastChild);
+    } }, "▸ ที่มาของข้อนี้");
+    wrap.appendChild(el("div", { class: "btn-row tight" }, btn));
     return wrap;
-
-    function draw() {
-      wrap.textContent = "";
-      var ver = !!(store.get("verifiedOverrides") || {})[q.id];
-      var showVerify = canVerify() && !q.verified && (q.answer !== null && q.answer !== undefined || !!q.answer_text);
-      wrap.appendChild(el("div", { class: "btn-row tight" },
-        el("button", { class: "link-btn", type: "button", "aria-expanded": originOpen ? "true" : "false",
-          onclick: function () { originOpen = !originOpen; redraw(0); } }, (originOpen ? "▾ " : "▸ ") + "ที่มาของข้อนี้"),
-        showVerify ? el("button", {
-          class: "link-btn" + (ver ? " on" : ""), type: "button", "aria-pressed": ver ? "true" : "false",
-          onclick: toggleVerify
-        }, ver ? "✓ ยืนยันเฉลยแล้ว (กดเพื่อยกเลิก)" : "ยืนยันเฉลยข้อนี้แล้ว") : null,
-        savedMsg ? el("span", { class: "small", style: "color:var(--ok)" }, savedMsg) : null));
-      if (originOpen) wrap.appendChild(originDetails(q));
-    }
-    // วาดใหม่แล้วโฟกัสยังอยู่ที่ปุ่มที่เพิ่งกด (คนใช้คีย์บอร์ดไม่ต้องไล่ใหม่)
-    function redraw(i) { draw(); var b = wrap.querySelectorAll(".btn-row button")[i]; if (b) b.focus({ preventScroll: true }); }
-
-    async function toggleVerify() {
-      var cur = !!(store.get("verifiedOverrides") || {})[q.id];
-      if (!cur && !await ask("ยืนยันเฉลยข้อนี้?", "ยืนยันว่าตรวจกับตำราหรือแหล่งที่เชื่อถือได้แล้ว และเฉลยที่แสดงถูกต้อง ป้ายเตือน \"ยังไม่ยืนยัน\" ของข้อนี้จะหายไป", "ยืนยันว่าถูกต้อง", false, "ยังไม่ยืนยัน")) return;
-      store.setVerified(q.id, !cur);
-      savedMsg = cur ? "ยกเลิกการยืนยันแล้ว" : "บันทึกการยืนยันแล้ว";
-      redraw(1);
-    }
   }
 
   function credit(q) {
@@ -563,7 +554,7 @@ App.ui = (function () {
 
   return {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, tableBlocks: tableBlocks, tableNode: tableNode, preload: preload, choiceNodes: choiceNodes, choiceList: choiceList,
-    claudeBadge: claudeBadge, mainBadges: mainBadges, canVerify: canVerify, trainTopics: trainTopics, topicRow: topicRow, keyHint: keyHint, toTop: toTop, defaultOrigins: defaultOrigins, wrongCount: wrongCount, removedNote: removedNote,
+    claudeBadge: claudeBadge, mainBadges: mainBadges, trainTopics: trainTopics, topicRow: topicRow, keyHint: keyHint, toTop: toTop, defaultOrigins: defaultOrigins, wrongCount: wrongCount, removedNote: removedNote,
     snippet: snippet, bankCounts: bankCounts, fmtInt: fmtInt, answerDetails: answerDetails, credit: credit, accBar: accBar,
     openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportButton: reportButton,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName

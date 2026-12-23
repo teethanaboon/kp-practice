@@ -153,7 +153,7 @@ App.views.review = function (root, attemptId) {
       ui.choiceList(q, { selected: mine, reveal: true }),
       ui.mainBadges(q),
       explainFold(q),
-      ui.reportButton(q, { reveal: true })));
+      ui.reportButton(q, { reveal: true, correct: sta === "correct" })));
   });
   ui.toTop();
 
