@@ -674,6 +674,7 @@ App.Online = (function () {
     root.appendChild(board);
     root.appendChild(el("p", { class: "small muted" },
       "จัดอันดับจากคะแนนสอบเสมือนจริงสูงสุด (เต็ม 200) แล้วตามจำนวนข้อที่ฝึก · คะแนนมาจากประวัติที่ซิงก์ขึ้นคลาวด์ · แสดงเฉพาะชื่ออวตาร ไม่แสดงอีเมล"));
+    if (api.isAdmin) root.appendChild(reportStats());
     root.appendChild(meBox);
 
     // แสดงของที่เคยโหลดไว้ทันที (ไม่มีใช้โครงตาราง) แล้วค่อยเปลี่ยนเป็นข้อมูลล่าสุด
@@ -761,6 +762,44 @@ App.Online = (function () {
         el("td", { class: "num" }, String(x.answered || 0)),
         el("td", { class: "num" }, acc),
         el("td", { class: "small nowrap" }, x.last_mock_at ? App.util.thaiDateTime(Number(x.last_mock_at)) : "-"));
+    }
+  }
+
+  /* สถิติการช่วยตรวจข้อสอบของผู้ใช้แต่ละคน (ผู้ดูแลเท่านั้น: เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำใน rpc/admin_report_stats) */
+  function reportStats() {
+    var box = el("section", { class: "report-stats" }), body = el("div");
+    box.appendChild(el("h2", null, "การช่วยตรวจข้อสอบ ", el("span", { class: "badge" }, "เห็นเฉพาะผู้ดูแล")));
+    box.appendChild(body);
+    box.appendChild(el("p", { class: "small muted" },
+      "รายงานปัญหา = จำนวนข้อที่เคยรายงาน รวมข้อที่ตรวจและปิดรายงานแล้ว (ไม่นับที่ผู้ใช้ถอนเอง) · รอตรวจ = ข้อที่ยังไม่ปิดรายงาน · ยืนยันเฉลย = จำนวนข้อที่ยืนยันอยู่ตอนนี้"));
+    load();
+    return box;
+
+    async function load() {
+      body.textContent = "";
+      body.appendChild(el("p", { class: "small muted", role: "status" }, "กำลังโหลดสถิติ…"));
+      try {
+        var r = await call("/rest/v1/rpc/admin_report_stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        var rows = await r.json();
+        var sum = function (k) { return rows.reduce(function (n, x) { return n + (x[k] || 0); }, 0); };
+        var cells = function (x) { return ["reported", "pending", "confirmed"].map(function (k) { return el("td", { class: "num" }, String(x[k] || 0)); }); };
+        body.textContent = "";
+        if (!rows.length) { body.appendChild(el("div", { class: "empty" }, "ยังไม่มีข้อมูล")); return; }
+        body.appendChild(el("div", { class: "table-wrap" }, el("table", { class: "stack" },
+          el("thead", null, el("tr", null, el("th", null, "ผู้ใช้"), el("th", { class: "num" }, "รายงานปัญหา (ข้อ)"),
+            el("th", { class: "num" }, "รอตรวจ (ข้อ)"), el("th", { class: "num" }, "ยืนยันเฉลย (ข้อ)"))),
+          el("tbody", null, rows.map(function (x) {
+            return el("tr", { class: x.is_me ? "online-me" : null },
+              el("td", null, x.avatar_emoji + " " + x.avatar_name + (x.is_me ? " (คุณ)" : "")), cells(x));
+          }), el("tr", { class: "total" }, el("td", null, el("b", null, "รวมทุกคน")),
+            cells({ reported: sum("reported"), pending: sum("pending"), confirmed: sum("confirmed") }))))));
+        App.ui.labelTables(body);
+      } catch (e) {
+        body.textContent = "";
+        body.appendChild(el("p", { class: "small" }, el("span", { class: "bad-text" }, "โหลดสถิติไม่สำเร็จ (" + e.message + ") "),
+          el("button", { class: "link-btn", type: "button", onclick: load }, "ลองใหม่")));
+      }
     }
   }
 
