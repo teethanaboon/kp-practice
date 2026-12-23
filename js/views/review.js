@@ -152,14 +152,15 @@ App.views.review = function (root, attemptId) {
       ui.questionBody(q, "ข้อ " + (x.i + 1)),
       ui.choiceList(q, { selected: mine, reveal: true }),
       ui.mainBadges(q),
-      explainFold(q)));
+      explainFold(q),
+      ui.reportButton(q, { reveal: true })));
   });
   ui.toTop();
 
   // คำอธิบายพับไว้ กดเปิดทีละข้อ (สร้างตอนเปิด หน้า 100 ข้อจะได้ไม่หนัก) · เปิดไว้แล้ววาดหน้าใหม่ยังเปิดอยู่
   function explainFold(q) {
-    var d = el("details", { class: "fold" }, el("summary", null, q.explanation || q.answer_text ? "ดูคำอธิบาย" : "ที่มา / แจ้งปัญหา"));
-    var fill = function () { if (d.childNodes.length < 2) d.appendChild(ui.answerDetails(q, { noBadge: true })); };
+    var d = el("details", { class: "fold" }, el("summary", null, q.explanation || q.answer_text ? "ดูคำอธิบาย" : "ที่มาของข้อนี้"));
+    var fill = function () { if (d.childNodes.length < 2) d.appendChild(ui.answerDetails(q, { noBadge: true, noReport: true })); };
     if (st.open[q.id]) { fill(); d.open = true; }
     d.addEventListener("toggle", function () { if (d.open) { st.open[q.id] = true; fill(); } else delete st.open[q.id]; });
     return d;

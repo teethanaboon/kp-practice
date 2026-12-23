@@ -263,8 +263,8 @@ App.ui = (function () {
       credit(q));
   }
 
-  /* เฉลย + คำอธิบาย เป็นหลัก แล้วตามด้วยแถวเครื่องมือเล็ก ๆ (ที่มาของข้อนี้ / แจ้งปัญหา / ยืนยัน) ใช้ทุกหน้าที่มีเฉลย
-     opts.noBadge = หน้านั้นแสดงป้าย Claude ไว้ที่อื่นแล้ว */
+  /* เฉลย + คำอธิบาย เป็นหลัก แล้วตามด้วยแถวเครื่องมือเล็ก ๆ (ที่มาของข้อนี้ / ยืนยัน / รายงานปัญหา) ใช้ทุกหน้าที่มีเฉลย
+     opts.noBadge = หน้านั้นแสดงป้าย Claude ไว้ที่อื่นแล้ว · opts.noReport = หน้านั้นวางปุ่มรายงานไว้ที่อื่นแล้ว */
   function answerDetails(q, opts) {
     var parts = [opts && opts.noBadge ? null : mainBadges(q)];
     if (q.format === "recall_only" || (q.answer === null && q.answer_text)) {
@@ -276,13 +276,17 @@ App.ui = (function () {
     if (q.note && (q.flags || []).indexOf("answer_disputed") >= 0) {
       parts.push(el("div", { class: "notice bad" }, el("strong", null, "หมายเหตุ: "), q.note));
     }
-    parts.push(reportTools(q));
+    parts.push(originTools(q));
+    if (!(opts && opts.noReport)) parts.push(reportButton(q, { reveal: true }));
     return el("div", { class: "feedback" }, parts);
   }
 
+  /* เหตุผลที่แจ้งได้ (ต้องตรงกับ check ของตาราง public.reports) */
   var REPORT_TYPES = [
-    ["typo", "โจทย์/ตัวเลือกพิมพ์ผิด"],
+    ["incomplete", "โจทย์ไม่สมบูรณ์"],
+    ["no_answer", "ไม่มีคำตอบที่ถูก"],
     ["wrong_answer", "เฉลยน่าจะผิด"],
+    ["typo", "พิมพ์ผิด"],
     ["image", "รูปไม่ชัด/ไม่มีรูป"],
     ["other", "อื่น ๆ"]
   ];
@@ -291,94 +295,122 @@ App.ui = (function () {
     return x ? x[1] : t;
   }
 
-  /* ปุ่ม "แจ้งปัญหาข้อนี้" และ "ยืนยันเฉลยข้อนี้แล้ว" (SPEC 3.5) — จัดการ DOM ของตัวเอง ไม่ re-render ทั้งหน้า */
-  function reportTools(q) {
-    var store = App.ctx.store;
-    var wrap = el("div", { class: "report-tools" });
-    var formOpen = false, originOpen = false, savedMsg = "";
+  /* ปุ่ม "รายงานปัญหาข้อนี้" + ฟอร์มเลือกเหตุผล ใช้ทุกหน้าที่มีโจทย์ — จัดการ DOM ของตัวเอง ไม่ re-render ทั้งหน้า
+     opts.reveal = หน้านั้นเปิดเฉลยแล้ว จึงให้บอกเฉลยที่ถูก/แก้ข้อความได้ (ก่อนตอบห้ามแสดงอะไรที่บอกใบ้เฉลย) */
+  function reportButton(q, opts) {
+    var store = App.ctx.store, reveal = !!(opts && opts.reveal);
+    var online = App.Online && App.Online.active && App.Online.sendReport;
+    var wrap = el("div", { class: "report-box" }), open = false, msg = "";
     draw();
     return wrap;
 
     function draw() {
       wrap.textContent = "";
       var reps = (store.get("reports") || []).filter(function (r) { return r.qid === q.id; });
+      var last = reps[reps.length - 1];
+      wrap.appendChild(el("div", { class: "btn-row tight" },
+        el("button", { class: "btn small", type: "button", "aria-expanded": open ? "true" : "false",
+          onclick: function () { open = !open; msg = ""; draw(); (wrap.querySelector(open ? "input" : "button")).focus({ preventScroll: true }); } }, "⚠ รายงานปัญหาข้อนี้"),
+        msg ? el("span", { class: "small ok-text", role: "status" }, msg)
+          : last ? el("span", { class: "small muted" }, "รายงานแล้ว: " + reportTypeName(last.type), reveal ? [" · ", el("a", { href: "#/reports" }, "ดูทั้งหมด")] : null) : null));
+      if (open) wrap.appendChild(form());
+    }
+
+    function form() {
+      var hasChoices = q.format !== "recall_only" && q.choices && q.choices.length, type = "";
+      var types = REPORT_TYPES.filter(function (t) { return reveal || t[0] !== "wrong_answer"; });
+      var radios = el("fieldset", { class: "report-types" }, el("legend", null, "ข้อนี้มีปัญหาอะไร"), types.map(function (t) {
+        return el("label", null, el("input", { type: "radio", name: "report-" + q.id, value: t[0],
+          onchange: function () { type = t[0]; err.textContent = ""; sync(); } }), " ", t[1]);
+      }));
+      // เฉลยน่าจะผิด → เลือกเฉลยที่ถูก
+      var ansSel = hasChoices && reveal ? el("select", { "aria-label": "เฉลยที่ถูก" },
+        el("option", { value: "" }, "— ไม่แน่ใจ —"),
+        q.choices.map(function (c, i) {
+          return el("option", { value: String(i + 1), disabled: i + 1 === q.answer }, choiceKey(i) + " " + shorten(c));
+        })) : null;
+      var ansBox = ansSel ? el("label", null, "เฉลยที่ถูกคือ ", ansSel) : null;
+      // พิมพ์ผิด → แก้ข้อความตรงนี้
+      var stemIn = null, choiceIns = [], typoBox = null;
+      if (reveal) {
+        stemIn = el("textarea", { rows: "3", "aria-label": "โจทย์ที่ถูก" });
+        stemIn.value = q.stem || "";
+        choiceIns = hasChoices ? q.choices.map(function (c) { var t = el("input", { type: "text", class: "online-input" }); t.value = c; return t; }) : [];
+        typoBox = el("div", { class: "report-fix" },
+          el("div", { class: "small muted" }, "แก้โจทย์/ตัวเลือกให้ถูกได้เลย (ไม่บังคับ)"), stemIn,
+          choiceIns.map(function (t, i) { return el("label", { class: "report-choice" }, choiceKey(i) + " ", t); }));
+      }
+      var txt = el("textarea", { rows: "2", placeholder: "รายละเอียดเพิ่มเติม (ไม่บังคับ)", "aria-label": "รายละเอียดปัญหา" });
+      var err = el("div", { class: "small bad-text", role: "alert" });
+      var sendBtn = el("button", { class: "btn primary small", type: "button", onclick: send }, online ? "ส่งรายงาน" : "บันทึกรายงาน");
+      sync();
+      return el("div", { class: "report-form" }, radios, ansBox, typoBox, txt,
+        el("div", { class: "small muted" }, "ข้อที่รายงานจะไม่ถูกสุ่มมาให้คุณอีกจนกว่าจะตรวจแก้" + (reveal ? " ยกเว้นข้อที่คุณเลือกเฉลยหรือแก้ข้อความให้แล้ว" : "")), err,
+        el("div", { class: "btn-row tight" }, sendBtn,
+          el("button", { class: "btn small", type: "button", onclick: function () { open = false; draw(); } }, "ยกเลิก")));
+
+      function sync() {
+        if (ansBox) ansBox.style.display = type === "wrong_answer" ? "" : "none";
+        if (typoBox) typoBox.style.display = type === "typo" ? "" : "none";
+        txt.placeholder = type === "other" ? "เล่าสั้น ๆ ว่าเจอปัญหาอะไร" : "รายละเอียดเพิ่มเติม (ไม่บังคับ)";
+      }
+      async function send() {
+        var r = { qid: q.id, type: type, text: txt.value.trim(), at: Date.now() };
+        if (!type) { err.textContent = "เลือกเหตุผลก่อนส่ง"; return; }
+        if (type === "other" && !r.text) { err.textContent = "พิมพ์บอกสั้น ๆ ว่าเจอปัญหาอะไร"; txt.focus(); return; }
+        if (type === "wrong_answer" && ansSel && ansSel.value) r.answer = Number(ansSel.value);
+        if (type === "typo" && reveal) {
+          var ns = stemIn.value.trim();
+          if (ns && ns !== String(q.stem || "").trim()) r.stem = ns;
+          var nc = choiceIns.map(function (t) { return t.value.trim(); });
+          if (nc.length && nc.some(function (v, i) { return v !== String(q.choices[i]).trim(); }) && nc.every(Boolean)) r.choices = nc;
+        }
+        sendBtn.disabled = true;
+        sendBtn.textContent = "กำลังส่ง…";
+        store.update("reports", function (list) { list.push(r); return list; });
+        var sent = online ? await App.Online.sendReport(r) : false;
+        App.Fixes.refresh();
+        open = false;
+        msg = sent ? "✓ ส่งรายงานแล้ว ขอบคุณที่ช่วยแจ้ง" : online ? "บันทึกแล้ว จะส่งให้เองเมื่อต่อเน็ตได้" : "✓ บันทึกรายงานแล้ว";
+        if (!wrap.isConnected) return;
+        if (App.Fixes.hides(r)) { draw(); wrap.querySelector("button").focus({ preventScroll: true }); }
+        else App.router.render(); // แก้เฉลย/ข้อความแล้ว แสดงของใหม่ทันที
+      }
+    }
+    function shorten(s) { s = String(s || ""); return s.length > 40 ? s.slice(0, 40) + "…" : s; }
+  }
+
+  /* แถวเครื่องมือใต้คำอธิบาย: ที่มาของข้อนี้ / ยืนยันเฉลย (SPEC 3.5) */
+  function originTools(q) {
+    var store = App.ctx.store;
+    var wrap = el("div", { class: "report-tools" });
+    var originOpen = false, savedMsg = "";
+    draw();
+    return wrap;
+
+    function draw() {
+      wrap.textContent = "";
       var ver = !!(store.get("verifiedOverrides") || {})[q.id];
       var showVerify = canVerify() && !q.verified && (q.answer !== null && q.answer !== undefined || !!q.answer_text);
       wrap.appendChild(el("div", { class: "btn-row tight" },
         el("button", { class: "link-btn", type: "button", "aria-expanded": originOpen ? "true" : "false",
           onclick: function () { originOpen = !originOpen; redraw(0); } }, (originOpen ? "▾ " : "▸ ") + "ที่มาของข้อนี้"),
-        el("button", { class: "link-btn", type: "button", "aria-expanded": formOpen ? "true" : "false",
-          onclick: function () { formOpen = !formOpen; savedMsg = ""; redraw(1); } }, "⚑ แจ้งปัญหาข้อนี้"),
         showVerify ? el("button", {
           class: "link-btn" + (ver ? " on" : ""), type: "button", "aria-pressed": ver ? "true" : "false",
           onclick: toggleVerify
         }, ver ? "✓ ยืนยันเฉลยแล้ว (กดเพื่อยกเลิก)" : "ยืนยันเฉลยข้อนี้แล้ว") : null,
-        reps.length ? el("span", { class: "small muted" }, "แจ้งไว้ " + reps.length + " รายการ · ", el("a", { href: "#/reports" }, "ดูทั้งหมด")) : null,
         savedMsg ? el("span", { class: "small", style: "color:var(--ok)" }, savedMsg) : null));
       if (originOpen) wrap.appendChild(originDetails(q));
-      if (formOpen) wrap.appendChild(form());
     }
     // วาดใหม่แล้วโฟกัสยังอยู่ที่ปุ่มที่เพิ่งกด (คนใช้คีย์บอร์ดไม่ต้องไล่ใหม่)
     function redraw(i) { draw(); var b = wrap.querySelectorAll(".btn-row button")[i]; if (b) b.focus({ preventScroll: true }); }
-
-    /* ฟอร์มแจ้งปัญหา — บันทึกแล้วแก้ในแอปทันที (App.Fixes) และส่งเข้าระบบออนไลน์ถ้าล็อกอินอยู่ */
-    function form() {
-      var sel = el("select", { "aria-label": "ประเภทปัญหา" }, REPORT_TYPES.map(function (t) {
-        return el("option", { value: t[0] }, t[1]);
-      }));
-      var hasChoices = q.format !== "recall_only" && q.choices && q.choices.length;
-      // เฉลยน่าจะผิด → เลือกเฉลยที่ถูก
-      var ansSel = hasChoices ? el("select", { "aria-label": "เฉลยที่ถูก" },
-        el("option", { value: "" }, "— ไม่แน่ใจ (ซ่อนข้อนี้ไว้ก่อน) —"),
-        q.choices.map(function (c, i) {
-          return el("option", { value: String(i + 1), disabled: i + 1 === q.answer }, choiceKey(i) + " " + shorten(c));
-        })) : null;
-      var ansBox = el("div", { class: "report-fix" }, hasChoices ? el("label", null, "เฉลยที่ถูกคือ ", ansSel) : null);
-      // พิมพ์ผิด → แก้ข้อความตรงนี้
-      var stemIn = el("textarea", { rows: "3", "aria-label": "โจทย์ที่ถูก" });
-      stemIn.value = q.stem || "";
-      var choiceIns = hasChoices ? q.choices.map(function (c) { var t = el("input", { type: "text", class: "online-input" }); t.value = c; return t; }) : [];
-      var typoBox = el("div", { class: "report-fix" },
-        el("div", { class: "small muted" }, "แก้โจทย์/ตัวเลือกให้ถูก แล้วกดบันทึก"), stemIn,
-        choiceIns.map(function (t, i) { return el("label", { class: "report-choice" }, choiceKey(i) + " ", t); }));
-      var hideNote = el("div", { class: "small muted" }, "ข้อนี้จะถูกซ่อนจากการฝึก/สอบไว้ก่อน จนกว่าจะตรวจแก้ในคลัง");
-      var txt = el("textarea", { rows: "2", placeholder: "รายละเอียดเพิ่มเติม (ไม่บังคับ) เช่น อ้างอิงตำรา/มาตรา", "aria-label": "รายละเอียดปัญหา" });
-      function sync() {
-        ansBox.style.display = sel.value === "wrong_answer" ? "" : "none";
-        typoBox.style.display = sel.value === "typo" ? "" : "none";
-        hideNote.style.display = (sel.value === "image" || sel.value === "other") ? "" : "none";
-      }
-      sel.addEventListener("change", sync);
-      sync();
-      return el("div", { class: "report-form" },
-        el("label", null, "ประเภท ", sel),
-        ansBox, typoBox, hideNote, txt,
-        el("div", { class: "btn-row tight" },
-          el("button", { class: "btn primary small", type: "button", onclick: function () {
-            var r = { qid: q.id, type: sel.value, text: txt.value.trim(), at: Date.now() };
-            if (r.type === "wrong_answer" && ansSel && ansSel.value) r.answer = Number(ansSel.value);
-            if (r.type === "typo") {
-              var ns = stemIn.value.trim();
-              if (ns && ns !== String(q.stem || "").trim()) r.stem = ns;
-              var nc = choiceIns.map(function (t) { return t.value.trim(); });
-              if (nc.length && nc.some(function (v, i) { return v !== String(q.choices[i]).trim(); }) && nc.every(Boolean)) r.choices = nc;
-            }
-            store.update("reports", function (list) { list.push(r); return list; });
-            if (App.Online && App.Online.active && App.Online.sendReport) App.Online.sendReport(r);
-            App.Fixes.refresh();
-            formOpen = false;
-            App.router.render(); // แสดงเฉลย/ข้อความที่แก้แล้วทันที
-          } }, "บันทึกและแก้ทันที"),
-          el("button", { class: "btn small", type: "button", onclick: function () { formOpen = false; draw(); } }, "ยกเลิก")));
-    }
-    function shorten(s) { s = String(s || ""); return s.length > 40 ? s.slice(0, 40) + "…" : s; }
 
     async function toggleVerify() {
       var cur = !!(store.get("verifiedOverrides") || {})[q.id];
       if (!cur && !await ask("ยืนยันเฉลยข้อนี้?", "ยืนยันว่าตรวจกับตำราหรือแหล่งที่เชื่อถือได้แล้ว และเฉลยที่แสดงถูกต้อง ป้ายเตือน \"ยังไม่ยืนยัน\" ของข้อนี้จะหายไป", "ยืนยันว่าถูกต้อง", false, "ยังไม่ยืนยัน")) return;
       store.setVerified(q.id, !cur);
       savedMsg = cur ? "ยกเลิกการยืนยันแล้ว" : "บันทึกการยืนยันแล้ว";
-      redraw(2);
+      redraw(1);
     }
   }
 
@@ -533,7 +565,7 @@ App.ui = (function () {
     subjectName: subjectName, topicName: topicName, questionBody: questionBody, underlineParts: underlineParts, tableBlocks: tableBlocks, tableNode: tableNode, preload: preload, choiceNodes: choiceNodes, choiceList: choiceList,
     claudeBadge: claudeBadge, mainBadges: mainBadges, canVerify: canVerify, trainTopics: trainTopics, topicRow: topicRow, keyHint: keyHint, toTop: toTop, defaultOrigins: defaultOrigins, wrongCount: wrongCount, removedNote: removedNote,
     snippet: snippet, bankCounts: bankCounts, fmtInt: fmtInt, answerDetails: answerDetails, credit: credit, accBar: accBar,
-    openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportTools: reportTools,
+    openLightbox: openLightbox, setTitle: setTitle, modal: modal, ask: ask, labelTables: labelTables, closeModal: closeModal, reportButton: reportButton,
     REPORT_TYPES: REPORT_TYPES, reportTypeName: reportTypeName
   };
 })();

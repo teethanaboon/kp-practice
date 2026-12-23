@@ -372,6 +372,11 @@ html[data-theme="dark"] .btn.danger { border-color: #8a4640; }
 .btn.bad-btn { background: var(--surface); border-color: var(--bad); color: var(--bad); }
 .btn-row.tight { margin: 8px 0 0; }
 .report-tools { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 4px; }
+.report-box { margin-top: 10px; }
+.report-types { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.report-types legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.report-types label { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.report-types label:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
 .report-form { display: grid; gap: 8px; margin-top: 8px; max-width: 560px; }
 .report-form select, .report-form textarea {
   font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;

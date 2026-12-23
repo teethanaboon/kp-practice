@@ -219,7 +219,8 @@
       s.flagged[q.id] ? el("div", null, el("span", { class: "badge warn" }, "⚑ ทำเครื่องหมายไว้ทบทวน")) : null,
       noKey ? el("div", null, el("span", { class: "badge" }, "ไม่มีเฉลย (ไม่นับคะแนน)")) : null,
       ui.questionBody(q, "ข้อ " + (s.current + 1)),
-      ui.choiceList(q, { selected: s.answers[q.id], reveal: false, onPick: pick }));
+      ui.choiceList(q, { selected: s.answers[q.id], reveal: false, onPick: pick }),
+      ui.reportButton(q));
     var main = el("div", { class: "exam-main" }, card);
 
     // กระดาษทด (ไม่บันทึก) เปิด/ปิดจากแถบบน

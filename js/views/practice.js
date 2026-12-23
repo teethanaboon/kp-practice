@@ -292,7 +292,7 @@
       card.appendChild(el("div", { class: "feedback" },
         el("div", { class: "verdict " + (ok ? "ok" : "bad") }, ok ? "✓ ถูกต้อง" : "✗ ยังไม่ถูก — เฉลยคือข้อ " + q.answer),
         ui.answerDetails(q)));
-    }
+    } else card.appendChild(ui.reportButton(q));
     root.appendChild(card);
 
     var isLast = s.current === qs.length - 1;

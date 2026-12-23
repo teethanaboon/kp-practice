@@ -9,7 +9,7 @@ App.Fixes = (function () {
   function hides(r) {
     if (r.type === "wrong_answer") return !r.answer;
     if (r.type === "typo") return !r.stem && !r.choices;
-    return true; // image / other
+    return true; // incomplete / no_answer / image / other
   }
 
   function apply(bank, reports) {

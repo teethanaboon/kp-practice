@@ -375,9 +375,11 @@ App.Online = (function () {
     });
     if (!res.ok) throw new Error("ส่งรายงานไม่สำเร็จ (HTTP " + res.status + ")");
   }
+  // คืน Promise<true ถ้าถึงเซิร์ฟเวอร์> ไม่รอเกิน 8 วินาที (ที่ยังไม่ถึงจะส่งซ้ำตอนซิงก์รอบถัดไป)
   function sendReport(r) {
-    postReport(r).then(function () { markSent(App.ctx.store, r); schedulePush(); },
-      function () { syncState("ส่งรายงานไม่สำเร็จ จะลองใหม่"); });
+    var post = postReport(r).then(function () { markSent(App.ctx.store, r); schedulePush(); return true; },
+      function () { schedulePush(30000); syncState("ส่งรายงานไม่สำเร็จ จะลองใหม่"); return false; });
+    return Promise.race([post, new Promise(function (ok) { setTimeout(function () { ok(false); }, 8000); })]);
   }
   function deleteReport(r) {
     call("/rest/v1/reports?qid=eq." + encodeURIComponent(r.qid) + "&at=eq." + r.at, { method: "DELETE" })
