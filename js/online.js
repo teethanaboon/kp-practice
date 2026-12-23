@@ -618,8 +618,13 @@ App.Online = (function () {
     App.router.addRoute(/^#\/users\/?$/, "users", "users");
     App.views.scoreboard = scoreboardView;
     App.views.users = usersView;
+    if (App.News) {   // เบราว์เซอร์อาจยังจำ index.html รุ่นก่อนที่ไม่มี news.js
+      App.router.addRoute(/^#\/news\/?$/, "news", "news");
+      App.views.news = App.News.view;
+    }
     App.start();
     addNavExtras();
+    if (App.News) App.News.start();   // ประกาศ + บอท Dobby (js/news.js)
     if (online) {
       schedulePush(1500); // ส่งของรวมขึ้นคลาวด์ (กรณีเครื่องนี้มีประวัติเก่า)
       // ยังไม่มีชื่ออวตาร → พาไปตั้งที่หน้าอันดับ (ครั้งเดียวต่อการเปิดแอป)
@@ -891,6 +896,9 @@ App.Online = (function () {
   }
 
   api.boot = boot;
+  api.call = call;
+  api.readCache = readCache;
+  api.writeCache = writeCache;
   api.resetCloud = resetCloud;
   api.refresh = refresh;
   api.syncNow = syncNow;

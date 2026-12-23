@@ -538,3 +538,75 @@ html[data-theme="dark"] .online-sync.bad { color: var(--bad); }
 td .badge { white-space: nowrap; }
 .bone { display: inline-block; width: 100%; max-width: 90px; min-width: 24px; height: 12px; border-radius: 6px; background: var(--line); opacity: .7; }
 .topbar:has(.needs-login) .menu-btn { background: var(--bad-soft); color: #7a1a14; }  /* จอแคบ: เมนูบัญชีพับอยู่ เตือนที่ปุ่มเมนู */
+
+/* ===== ประกาศ + บอท Dobby (js/news.js) ===== */
+.dobby { position: relative; display: block; width: 100%; visibility: hidden; }
+.dobby-ready .dobby { visibility: visible; }
+.d-all, .d-layer { position: absolute; inset: 0; display: block; }
+.d-tile { position: absolute; display: block; background-image: var(--dobby); background-repeat: no-repeat; }
+.d-all { transform-origin: 48% 98%; animation: d-breathe 3.6s ease-in-out infinite; }
+.d-l-head { transform-origin: 48.5% 52%; animation: d-tilt 7s ease-in-out infinite; }
+.d-l-tail { transform-origin: 74% 86%; animation: d-tail 2.8s ease-in-out infinite; }
+.d-l-armR { transform-origin: 72.5% 55%; transition: transform .35s; }
+.d-l-armL { transform-origin: 23% 55%; transition: transform .35s; }
+.d-shadow { position: absolute; left: 14%; right: 18%; bottom: -1%; height: 5%; border-radius: 50%; background: radial-gradient(closest-side, rgba(20,24,33,.34), transparent); }
+.d-happy, .d-wow { opacity: 0; transition: opacity .18s; }
+.d-blink { opacity: 0; animation: d-blink 5.2s linear infinite; }
+.dobby.happy .d-happy, .dobby.wow .d-wow { opacity: 1; }
+.dobby.happy .d-blink, .dobby.wow .d-blink { animation: none; }
+.dobby.wave .d-l-armR { animation: d-wave .9s ease-in-out infinite; }
+.dobby.happy .d-l-tail { animation-duration: 1s; }
+@keyframes d-breathe { 50% { transform: scale(1.008, .985); } }
+@keyframes d-tilt { 0%, 40%, 100% { transform: none; } 50%, 72% { transform: rotate(-3.5deg); } 84% { transform: rotate(2.5deg); } }
+@keyframes d-tail { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(6deg); } }
+@keyframes d-blink { 0%, 95.5%, 100% { opacity: 0; } 96.5%, 98.5% { opacity: 1; } }
+@keyframes d-wave { 0%, 100% { transform: rotate(-88deg); } 50% { transform: rotate(-118deg); } }
+
+.newsbot { position: fixed; right: 14px; bottom: 8px; z-index: 28; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+.newsbot > * { pointer-events: auto; }
+.newsbot .dobby { width: 124px; margin-right: 10px; cursor: pointer; animation: bot-in .75s cubic-bezier(.3, 1.45, .5, 1) both; }
+.bot-bubble { position: relative; width: min(340px, calc(100vw - 28px)); margin-bottom: 12px; padding: 12px 14px 14px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 34px rgba(20,24,33,.22); animation: bubble-in .28s .45s ease-out both; transform-origin: calc(100% - 72px) 100%; }
+.bot-bubble::after { content: ""; position: absolute; right: 64px; bottom: -8px; width: 14px; height: 14px; background: inherit; border: solid var(--line); border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.bot-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 32px; }
+.bot-x { width: 36px; height: 36px; margin: -4px -6px -4px 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.bot-x:hover { background: var(--surface-2); }
+.bot-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-height: 38vh; overflow: auto; }
+.bot-text.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-2); }
+.newsbot .btn.small { min-height: 40px; }
+@keyframes bot-in { from { transform: translateY(115%); } }
+@keyframes bubble-in { from { opacity: 0; transform: scale(.85); } }
+.bot-out .to-top { display: none; }
+.news-land { animation: news-land .6s ease-out; }
+@keyframes news-land { 30% { transform: scale(1.14); } 60% { transform: scale(.96); } }
+@media (max-width: 720px) { .newsbot { right: 10px; } .newsbot .dobby { width: 92px; margin-right: 4px; } .bot-bubble::after { right: 44px; } .bot-bubble { transform-origin: calc(100% - 50px) 100%; } }
+
+/* เมนู: หัว Dobby โผล่หน้าคำว่า ประกาศ และจุดแจ้งเตือนที่ปุ่มบัญชี */
+.nav-sub a.news-link { display: flex; align-items: center; gap: 8px; }
+.news-peek { position: relative; width: 30px; height: 26px; overflow: hidden; flex: none; }
+.news-peek .dobby { width: 32px; margin-left: -1px; }
+.head-only .d-layer:not(.d-l-head), .head-only .d-shadow { display: none; }
+.dobby-ready .news-link:hover .d-happy { opacity: 1; }
+.news-count:empty { display: none; }
+.news-count { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 999px; background: #c62f26; color: #fff; font-size: .8em; line-height: 22px; text-align: center; }
+.nav-account.has-news > .nav-drop, .topbar:has(.has-news) .menu-btn { position: relative; }
+.nav-account.has-news > .nav-drop::before, .topbar:has(.has-news):not(.menu-open) .menu-btn::before { content: ""; position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: #ff5a4f; border: 2px solid var(--primary); }
+
+/* หน้าประกาศ: Dobby แอบหลังการ์ด */
+.news-form h2 { margin-top: 0; }
+.news-form textarea { width: 100%; min-height: 110px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); resize: vertical; }
+.news-nook { position: relative; height: 112px; margin: -14px 22px 0; overflow: hidden; }
+.nook-btn { position: absolute; right: 0; bottom: 0; width: 134px; height: 112px; padding: 0 10px 0 0; border: 0; background: none; cursor: pointer; }
+.nook-btn .dobby { transform: translateY(42px); transition: transform .5s cubic-bezier(.3, 1.4, .5, 1); animation: nook 11s ease-in-out infinite; }
+.nook-btn.up .dobby, .nook-btn:hover .dobby { animation: none; transform: translateY(4px); }
+@keyframes nook { 0%, 58%, 100% { transform: translateY(42px); } 66%, 78% { transform: translateY(92px); } 86% { transform: translateY(34px); } }
+.card.news-list { position: relative; margin-top: 0; padding: 4px 20px; }
+.news-item { padding: 14px 0 8px; border-bottom: 1px solid var(--line); }
+.news-item:last-child { border-bottom: 0; }
+.news-item.gone { padding: 8px 0; }
+.news-meta { display: flex; align-items: center; gap: 10px; }
+.news-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.news-body.quote { max-height: 40vh; overflow: auto; padding: 10px 14px; background: var(--surface-2); border-radius: 8px; }
+.news-tools { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.news-tools .bad-text { color: var(--bad); }
+@media (prefers-reduced-motion: reduce) { .dobby, .dobby *, .bot-bubble, .news-land { animation: none !important; transition: none !important; } .dobby.wave .d-l-armR { transform: rotate(-100deg); } }
