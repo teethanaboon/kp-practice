@@ -307,8 +307,12 @@
         if (w) {
           App.Timer.WARN_MIN.forEach(function (m) { if (m >= w) s.warned[m] = true; });
           save();
-          warnEl.style.display = "";
-          warnEl.textContent = "เหลือเวลาอีก " + w + " นาที";
+          // เว็บ: Dobby หน้าตกใจเด้งมุมจอแป๊บเดียว ไม่ดันโจทย์ · ฉบับไฟล์ (ไม่มี news.js) หรือโหลดรูปไม่ได้ ใช้แถบข้อความ
+          var left = function () { return Math.max(1, Math.round(App.Timer.remainingSec(s.endAt, Date.now()) / 60)); };
+          if (!(App.News && App.News.timeAlert && App.News.timeAlert(left))) {
+            warnEl.style.display = "";
+            warnEl.textContent = "เหลือเวลาอีก " + left() + " นาที";
+          }
           if (settings.sound) beep();
         }
       };

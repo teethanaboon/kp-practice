@@ -161,6 +161,30 @@ App.News = (function () {
     setTimeout(end, 1600);   // แท็บถูกซ่อนระหว่างเล่น: ต้องไม่ค้างบนจอ
   }
 
+  /* ---------- เตือนเวลาในหน้าสอบ (views/exam.js เรียกเมื่อถึง App.Timer.WARN_MIN) ----------
+     โผล่มุมล่างขวาราว 5 วินาทีแล้วหายเอง กดทะลุได้ ไม่แย่งโฟกัส · อยู่นอก #view จึงไม่หายเมื่อเปลี่ยนข้อ
+     left() = นาทีที่เหลือตอนแสดงจริง · คืน false ถ้าแสดงตัวไม่ได้ (ผู้เรียกใช้แถบข้อความแทน) */
+  var ALERT_MS = 5000, alertBox = null, alertWait = null;
+  function timeAlert(left) {
+    if (!document.documentElement.classList.contains("dobby-ready")) return false;
+    dropAlert();
+    if (document.visibilityState !== "visible") {   // เปิดแท็บอื่นอยู่: รอบอกตอนกลับมา ไม่งั้นไม่มีใครเห็น
+      alertWait = function () { if (document.visibilityState === "visible") { dropAlert(); if (busy()) timeAlert(left); } };
+      document.addEventListener("visibilitychange", alertWait);
+      return true;
+    }
+    var n = left(), fig = dobby("alarm"), box = alertBox = el("div", { class: "timebot" + (n <= 5 ? " last" : ""), role: "status" },
+      el("span", { class: "timebot-text" }, "เหลืออีก ", el("b", null, String(n)), " นาที"), el("span", { class: "timebot-fig" }, fig));
+    mood(fig, "wow");
+    document.body.appendChild(box);
+    setTimeout(function () { if (alertBox === box) dropAlert(); }, ALERT_MS);
+    return true;
+  }
+  function dropAlert() {
+    if (alertBox) { alertBox.remove(); alertBox = null; }
+    if (alertWait) { document.removeEventListener("visibilitychange", alertWait); alertWait = null; }
+  }
+
   // ลิงก์ในประกาศกดได้ (สร้างเป็น element เท่านั้น ไม่ใช้ innerHTML)
   function linked(t) {
     return t.split(/(https?:\/\/[^\s<>"']+)/g).map(function (s, i) {
@@ -277,10 +301,11 @@ App.News = (function () {
     setInterval(check, POLL);
     document.addEventListener("visibilitychange", function () { if (Date.now() - lastLoad > 60000) check(); });
     window.addEventListener("hashchange", function () {
+      if (!busy()) dropAlert();   // ส่งคำตอบหรือพักสอบแล้ว
       if (bot && busy()) { var b = bot; bot = null; b.box.remove(); document.body.classList.remove("bot-out"); }   // เข้าสอบทั้งที่ยังไม่ปิด: เก็บก่อน สอบเสร็จเด้งใหม่
       else setTimeout(pop, 600);
     });
   }
 
-  return { start: start, view: view, check: check, dobby: dobby };
+  return { start: start, view: view, check: check, timeAlert: timeAlert };
 })();

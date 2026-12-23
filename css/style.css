@@ -609,4 +609,20 @@ td .badge { white-space: nowrap; }
 .news-body.quote { max-height: 40vh; overflow: auto; padding: 10px 14px; background: var(--surface-2); border-radius: 8px; }
 .news-tools { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .news-tools .bad-text { color: var(--bad); }
-@media (prefers-reduced-motion: reduce) { .dobby, .dobby *, .bot-bubble, .news-land { animation: none !important; transition: none !important; } .dobby.wave .d-l-armR { transform: rotate(-100deg); } }
+
+/* เตือนเวลาในหน้าสอบ: Dobby ตกใจโผล่ครึ่งตัวจากขอบล่าง 5 วินาที คลิกทะลุได้ */
+.timebot { position: fixed; right: 6px; bottom: 0; z-index: 40; display: flex; align-items: center; pointer-events: none; animation: time-in 5s both; }
+.timebot-text { padding: 6px 14px; border-radius: 999px; background: var(--warn-soft); color: #5d3d00; border: 1px solid #e3c36f; box-shadow: 0 4px 16px rgba(20,24,33,.2); white-space: nowrap; }
+.timebot-text b { font-size: 1.25em; font-variant-numeric: tabular-nums; }
+.timebot.last .timebot-text { background: var(--bad-soft); color: #7a1a14; border-color: #e8b4af; }
+html[data-theme="dark"] .timebot .timebot-text { color: var(--ink); border-color: var(--line); }
+.timebot-fig { width: 136px; height: 88px; padding: 4px 20px 0; overflow: hidden; }
+.dobby.alarm .d-blink { animation: none; }
+.dobby.alarm .d-l-head { animation: d-shake .32s ease-in-out 4; }
+.dobby.alarm .d-l-armR { transform: rotate(-108deg); }
+.dobby.alarm .d-l-armL { transform: rotate(108deg); }
+@keyframes d-shake { 25% { transform: rotate(-2.5deg); } 75% { transform: rotate(2.5deg); } }
+@keyframes time-in { 0% { transform: translateY(105%); } 7% { transform: translateY(-5px); } 10%, 92% { transform: none; } 100% { transform: translateY(105%); } }
+@media (max-width: 720px) { .timebot-fig { width: 112px; height: 72px; padding: 3px 17px 0; } .timebot { right: auto; left: 0; flex-direction: row-reverse; } }  /* จอเล็ก: มุมซ้าย ไม่บังปุ่ม ข้อถัดไป */
+
+@media (prefers-reduced-motion: reduce) { .timebot { animation: none; } .dobby, .dobby *, .bot-bubble, .news-land { animation: none !important; transition: none !important; } .dobby.wave .d-l-armR { transform: rotate(-100deg); } }
