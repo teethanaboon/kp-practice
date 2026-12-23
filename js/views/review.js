@@ -9,7 +9,8 @@ App.views.review = function (root, attemptId) {
   }
   var qs = (a.questionIds || []).map(bank.get).filter(Boolean);
   var answers = a.answers || {};
-  var t = App.Scoring.tally(qs, answers);
+  var t = App.Scoring.tally(qs, answers);                      // จากคลังปัจจุบัน: รายหัวข้อและเฉลยรายข้อ
+  var saved = App.Scoring.savedResult(a, qs, App.CONFIG), top = saved.tally;  // คะแนนที่บันทึกตอนทำ
 
   App.state = App.state || {};
   if (!App.state.review || App.state.review.id !== a.id) App.state.review = { id: a.id, filter: "all" };
@@ -23,30 +24,34 @@ App.views.review = function (root, attemptId) {
     (a.pauseCount ? " · พักสอบ " + a.pauseCount + " ครั้ง รวม " + App.util.formatDuration(a.pausedSec) + " (ไม่นับเวลา)" : "") +
     (a.mode === "round" && a.setId && bank.set(a.setId) ? " · " + bank.set(a.setId).title : "")));
   if (a.timeUp) root.appendChild(el("div", { class: "notice warn" }, "หมดเวลา ระบบส่งคำตอบให้อัตโนมัติ"));
-  if (a.mode === "mock") root.appendChild(mockScoreCard(a, qs));
-  if (a.mode === "round") root.appendChild(roundScoreCard(t));
+  if (a.mode === "mock") root.appendChild(mockScoreCard(a, saved.mock));
+  if (a.mode === "round") root.appendChild(roundScoreCard(top));
+  if (saved.removed || saved.rekeyed) root.appendChild(el("div", { class: "notice", id: "bank-changed" },
+    "คะแนนสรุปเป็นคะแนนตอนที่ทำ ไม่เปลี่ยนตามคลังข้อสอบ" +
+    (saved.removed ? " · " + saved.removed + " ข้อในชุดนี้ถูกตัดออกจากคลังภายหลัง จึงไม่แสดงในเฉลยรายข้อและรายหัวข้อ" : "") +
+    (saved.rekeyed ? " · มีข้อที่แก้เฉลยภายหลัง เฉลยรายข้อด้านล่างใช้เฉลยล่าสุด" : "")));
 
   // สรุป — ร้อยละถูกและเวลาเฉลี่ยคิดจากข้อที่ตอบเท่านั้น ข้อที่ข้ามแยกไว้ต่างหาก
-  var answered = t.correct + t.wrong;
+  var answered = top.correct + top.wrong;
   var times = App.Pace.unpack(a);   // เวลารายข้อ (ครั้งเก่าไม่มี)
   var pace = times ? App.Pace.summary(qs, answers, times) : null;
-  var avgSec = answered ? (pace ? pace.sec : a.durationSec) / answered : 0;
+  var avgSec = answered ? (pace && t.correct + t.wrong ? pace.sec / (t.correct + t.wrong) : a.durationSec / answered) : 0;
   var target = App.CONFIG.targetSecPerQuestion;
-  var enough = answered >= Math.max(5, Math.ceil(t.total / 2));  // ตอบมากพอจะประเมินเป้าเวลาได้
+  var enough = answered >= Math.max(5, Math.ceil(top.total / 2));  // ตอบมากพอจะประเมินเป้าเวลาได้
   root.appendChild(el("div", { class: "card" },
     el("div", { class: "grid cols-4 stats" },
-      stat(t.correct + "/" + answered, "ตอบถูก (จากข้อที่ตอบ)"),
-      stat(answered ? App.util.pct(t.correct, answered) + "%" : "–", "ความแม่นยำ"),
-      stat(t.unanswered + "/" + t.total, "ไม่ได้ตอบ"),
+      stat(top.correct + "/" + answered, "ตอบถูก (จากข้อที่ตอบ)"),
+      stat(answered ? App.util.pct(top.correct, answered) + "%" : "–", "ความแม่นยำ"),
+      stat(top.unanswered + "/" + top.total, "ไม่ได้ตอบ"),
       stat(answered ? App.util.formatDuration(avgSec) : "–", pace ? "เวลาคิดเฉลี่ย/ข้อที่ตอบ" : "เวลาเฉลี่ย/ข้อที่ตอบ")),
     !answered ? el("p", { class: "small muted", style: "text-align:center;margin-top:10px" }, "ยังไม่ได้ตอบสักข้อ") :
       !enough ? el("p", { class: "small muted", style: "text-align:center;margin-top:10px" },
-        "ตอบไป " + answered + " จาก " + t.total + " ข้อ — ยังน้อยเกินไปที่จะประเมินเป้าเวลา (≈ " + App.util.formatDuration(target) + " นาที/ข้อ)") :
+        "ตอบไป " + answered + " จาก " + top.total + " ข้อ — ยังน้อยเกินไปที่จะประเมินเป้าเวลา (≈ " + App.util.formatDuration(target) + " นาที/ข้อ)") :
       el("p", { class: "small " + (avgSec > target ? "" : "muted"), style: "text-align:center;margin-top:10px" },
         "เป้าหมายในห้องสอบ ≈ " + App.util.formatDuration(target) + " นาที/ข้อ (3 ชม. 100 ข้อ) · " +
         (avgSec > target ? "ช้ากว่าเป้า ลองฝึกจับเวลาเพิ่ม" : "อยู่ในเป้า")),
-    a.mode === "mock" && t.unanswered ? el("p", { class: "small muted" }, "คะแนนสอบเสมือนจริงด้านบนนับข้อที่ไม่ได้ตอบเป็น 0 ตามสนามจริง") : null,
-    t.noAnswerKey ? el("p", { class: "small muted" }, "มี " + t.noAnswerKey + " ข้อที่ไม่มีเฉลย ไม่นับคะแนน") : null));
+    a.mode === "mock" && top.unanswered ? el("p", { class: "small muted" }, "คะแนนสอบเสมือนจริงด้านบนนับข้อที่ไม่ได้ตอบเป็น 0 ตามสนามจริง") : null,
+    top.noAnswerKey ? el("p", { class: "small muted" }, "มี " + top.noAnswerKey + " ข้อที่ไม่มีเฉลย ไม่นับคะแนน") : null));
 
   if (pace && answered) root.appendChild(paceCard());
 
@@ -174,9 +179,8 @@ App.views.review = function (root, attemptId) {
       el("p", { class: "small muted", style: "margin-bottom:0" }, tip.length ? tip.join(" · ") : "ไม่มีข้อที่ช้าหรือรีบผิดปกติ"));
   }
 
-  // คะแนนสอบเสมือนจริง: รวม /200 แยก 3 วิชา พร้อมเกณฑ์ผ่านตามวุฒิ (คิดใหม่จากคำตอบ เผื่อคลังเปลี่ยน)
-  function mockScoreCard(a, qs) {
-    var m = App.Scoring.scoreMock(qs, a.answers || {}, a.level || "bachelor", App.CONFIG);
+  // คะแนนสอบเสมือนจริง: รวม /200 แยก 3 วิชา พร้อมเกณฑ์ผ่านตามวุฒิ (คะแนนที่บันทึกตอนสอบ)
+  function mockScoreCard(a, m) {
     var fmt = App.util.fmtNum;
     var level = App.CONFIG.levels.filter(function (l) { return l.id === a.level; })[0];
     var box = el("div", { class: "card" },

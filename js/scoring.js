@@ -63,5 +63,28 @@ App.Scoring = (function () {
       .slice(0, n);
   }
 
-  return { isCorrect: isCorrect, tally: tally, scoreMock: scoreMock, weakestTopics: weakestTopics };
+  /* คะแนนที่จะแสดงของชุดที่ทำไปแล้ว: ใช้คะแนนที่บันทึกตอนทำเสมอ แม้คลังถูกตัดข้อหรือแก้เฉลยภายหลัง
+     questions = ข้อของชุดนั้นที่ยังมีในคลัง; removed = จำนวนข้อที่ถูกตัดไปแล้ว; rekeyed = มีข้อที่เฉลยถูกแก้หลังทำ
+     ครั้งเก่าที่ไม่มีคะแนนบันทึกไว้ คิดจากคลังปัจจุบัน */
+  function savedResult(attempt, questions, config) {
+    var answers = attempt.answers || {}, now = tally(questions, answers), s = attempt.scores || {};
+    var here = {}, removed = 0, removedAnswered = 0;
+    questions.forEach(function (q) { here[q.id] = true; });
+    (attempt.questionIds || []).forEach(function (id) {
+      if (here[id]) return;
+      removed++;
+      if (answers[id] !== undefined && answers[id] !== null) removedAnswered++;
+    });
+    var has = typeof s.correct === "number" && typeof s.total === "number";
+    var moved = function (k) { return now[k] > s[k] || (s[k] || 0) - now[k] > removedAnswered; };
+    return {
+      tally: has ? { correct: s.correct, wrong: s.wrong || 0, unanswered: s.unanswered || 0, total: s.total,
+        noAnswerKey: s.noAnswerKey || 0, bySubject: s.bySubject || now.bySubject } : now,
+      mock: attempt.mode !== "mock" ? null : (s.mock || scoreMock(questions, answers, attempt.level || "bachelor", config)),
+      removed: removed,
+      rekeyed: has && (moved("correct") || moved("wrong"))
+    };
+  }
+
+  return { isCorrect: isCorrect, tally: tally, scoreMock: scoreMock, weakestTopics: weakestTopics, savedResult: savedResult };
 })();

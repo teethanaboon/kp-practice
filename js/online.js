@@ -157,9 +157,10 @@ App.Online = (function () {
       out));
   }
 
+  // ออกเฉพาะเครื่องนี้ (scope=local) เครื่องอื่นที่ใช้บัญชีเดียวกันยังล็อกอินอยู่
   async function logout(skipPush) {
     if (!skipPush && api.active) { try { await push(true); } catch (e) { /* ข้าม */ } }
-    try { if (session) await authPost("logout", {}, session.access_token); } catch (e) { /* ข้าม */ }
+    try { if (session) await authPost("logout?scope=local", {}, session.access_token); } catch (e) { /* ข้าม */ }
     setSession(null);
     // ล้างข้อมูลในเครื่องนี้ (ข้อมูลอยู่บนคลาวด์แล้ว) — เผื่อใช้คอมส่วนกลาง
     Object.keys(localStorage).forEach(function (k) { if (k.indexOf(P) === 0) localStorage.removeItem(k); });
