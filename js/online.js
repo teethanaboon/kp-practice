@@ -203,10 +203,15 @@ App.Online = (function () {
 
   /* ---------- คลังข้อสอบ ---------- */
   async function openCache() { try { return window.caches ? await caches.open(CACHE) : null; } catch (e) { return null; } }
+  /* ไฟล์ใน bucket ส่วนตัว · CDN ของ Supabase ยังส่งไฟล์เก่าของ URL เดิมได้ราว 60 วินาทีหลังอัปโหลดทับ
+     ใส่ cacheNonce (รุ่นของคลัง หรือเวลาถ้าต้องการล่าสุดเสมอ) ไม่ให้ของเก่าถูกเก็บไว้ในชื่อรุ่นใหม่ */
+  function content(name, nonce) {
+    return call("/storage/v1/object/authenticated/content/" + encodeURI(name) + "?cacheNonce=" + (nonce || Date.now()), { cache: "no-store" });
+  }
 
   async function loadBank() {
     var cache = await openCache(), ver = null;
-    var r = await call("/storage/v1/object/authenticated/content/version.json", { cache: "no-store" });
+    var r = await content("version.json");
     if (r.ok) ver = await r.json();
     else if (r.status >= 500 || r.status === 429) throw httpError("โหลดคลังข้อสอบไม่สำเร็จ", r);
     else throw new Error("ยังไม่มีคลังข้อสอบบนเซิร์ฟเวอร์ — ให้ผู้ดูแลอัปโหลดที่หน้า #/upload ก่อน");
@@ -216,7 +221,7 @@ App.Online = (function () {
       if (hit) return hit.json();
     }
     status("กำลังดาวน์โหลดคลังข้อสอบ " + (ver.questionCount || "") + " ข้อ (ครั้งแรกหรือมีอัปเดต)...");
-    var b = await call("/storage/v1/object/authenticated/content/bank.json", { cache: "no-store" });
+    var b = await content("bank.json", ver.hash);
     if (!b.ok) throw httpError("โหลดคลังข้อสอบไม่สำเร็จ", b);
     var text = await b.text();
     if (cache) {
@@ -253,7 +258,7 @@ App.Online = (function () {
         var cache = await openCache();
         var resp = cache ? await cache.match(key) : null;
         if (!resp) {
-          resp = await call("/storage/v1/object/authenticated/content/" + encodeURI(name));
+          resp = await content(name, bankVersion);
           if (!resp.ok) throw new Error("โหลดรูปไม่ได้");
           if (cache) try { await cache.put(key, resp.clone()); } catch (e) { /* พื้นที่เต็ม: แสดงรูปได้ แค่ไม่เก็บแคช */ }
         }
@@ -506,7 +511,12 @@ App.Online = (function () {
     input.setAttribute("webkitdirectory", "");
     var log = el("pre", { class: "online-log" });
     var btn = el("button", { class: "btn primary", onclick: run }, "อัปโหลด");
+    var older = false;   // กดยืนยันแล้วว่าจะทับด้วยรุ่นที่เก่ากว่าบนเว็บ
     function line(t) { log.textContent += t + "\n"; }
+    async function live(name) {
+      var r = await content(name);
+      return r.ok ? r.text() : null;
+    }
     async function put(path, file) {
       var type = file.type || (path.slice(-5) === ".json" ? "application/json" : "application/octet-stream");
       var r = await call("/storage/v1/object/content/" + encodeURI(path), {
@@ -525,6 +535,18 @@ App.Online = (function () {
       if (!!byName["bank.json"] !== !!byName["version.json"]) { line("ต้องเลือก bank.json กับ version.json พร้อมกัน"); return; }
       btn.disabled = true;
       try {
+        var text = null, ver = null;
+        if (byName["bank.json"]) {   // กันอัปโหลดผิดคู่ ผิดรอบ หรือทับด้วยของเก่า
+          text = await byName["bank.json"].text();
+          ver = JSON.parse(await byName["version.json"].text());
+          var meta = JSON.parse(text).meta || {}, now = JSON.parse(await live("version.json") || "null");
+          if (meta.builtAt !== ver.builtAt || meta.questionCount !== ver.questionCount) throw new Error("bank.json กับ version.json คนละรอบกัน สร้างใหม่ด้วย python tools/release.py แล้วเลือกอีกครั้ง");
+          if (now && now.hash === ver.hash && !imgs.length) { line("เวอร์ชัน " + ver.hash + " อยู่บนเว็บแล้ว ไม่ต้องอัปโหลด ✔"); btn.disabled = false; return; }
+          if (now && now.builtAt > ver.builtAt && !older) {
+            older = true;
+            throw new Error("คลังบนเว็บใหม่กว่าไฟล์นี้ (" + now.builtAt + " กับ " + ver.builtAt + ") ถ้าตั้งใจย้อนกลับไปรุ่นเก่า ให้กด อัปโหลด อีกครั้ง");
+          }
+        }
         for (var i = 0; i < imgs.length; i++) {
           await put("img/" + imgs[i].name, imgs[i]);
           if (i % 20 === 0 || i === imgs.length - 1) line("รูป " + (i + 1) + "/" + imgs.length);
@@ -532,15 +554,18 @@ App.Online = (function () {
         if (byName["bank.json"]) {
           line("กำลังอัปโหลด bank.json ...");
           await put("bank.json", byName["bank.json"]);
+          line("กำลังตรวจกลับว่าไฟล์บนเว็บตรงกับในเครื่อง ...");
+          if (await live("bank.json") !== text) throw new Error("bank.json บนเว็บไม่ตรงกับในเครื่อง ยังไม่เปลี่ยนเวอร์ชัน กด อัปโหลด อีกครั้ง");
           await put("version.json", byName["version.json"]); // อัปโหลดท้ายสุด เครื่องอื่นจะเห็นเวอร์ชันใหม่เมื่อทุกไฟล์พร้อม
-          line("เสร็จแล้ว ✔ เปิดหน้าแรกแล้วคลังจะอัปเดตอัตโนมัติ");
+          if ((JSON.parse(await live("version.json") || "{}")).hash !== ver.hash) throw new Error("version.json บนเว็บยังไม่ใช่รุ่นใหม่ กด อัปโหลด อีกครั้ง");
+          line("เสร็จแล้ว ✔ ตรวจกลับแล้วตรงกัน · เวอร์ชัน " + ver.hash + " · " + ver.questionCount + " ข้อ · เปิดหน้าแรกแล้วคลังจะอัปเดตอัตโนมัติ");
         } else line("อัปโหลดรูปชุดนี้เสร็จ ✔");
       } catch (e) { line("ผิดพลาด: " + e.message); }
       btn.disabled = false;
     }
     show(el("div", { class: "card" },
       el("h1", null, "อัปโหลดคลังข้อสอบ"),
-      el("p", null, "เลือกโฟลเดอร์ ", el("b", null, "data\\online_upload"), " ในโฟลเดอร์โปรเจกต์ (สร้างโดย python tools/build_web.py) แล้วกด อัปโหลด"),
+      el("p", null, "เลือกโฟลเดอร์ ", el("b", null, "data\\online_upload"), " ในโฟลเดอร์โปรเจกต์ (สร้างโดย python tools/release.py) แล้วกด อัปโหลด"),
       el("p", null, input),
       el("div", { class: "btn-row" }, btn, el("a", { class: "btn ghost", href: "#/", onclick: function () { setTimeout(boot, 0); } }, "กลับหน้าแรก")),
       log));
